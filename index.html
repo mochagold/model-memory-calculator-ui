@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Model-Memory-Calculator</title>
+  <script>
+    (function () {
+      try {
+        var q = new URLSearchParams(window.location.search).get("theme");
+        var saved = localStorage.getItem("mmc-theme");
+        var sys = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+        document.documentElement.setAttribute("data-theme", q === "light" || q === "dark" ? q : (saved || sys));
+      } catch (_) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="panel header-panel">
+      <div class="header-top">
+        <div class="brand-wrap">
+          <div class="brand-title-row">
+            <span class="brand-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="4" y="4" width="16" height="16" rx="2"></rect>
+                <path d="M9 9h6v6H9z"></path>
+                <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"></path>
+              </svg>
+            </span>
+            <h1 class="brand-title">Model-Memory-Calculator</h1>
+            <span class="badge">Precision Lab · GitHub Pages</span>
+          </div>
+          <p class="muted">Sequence Length · Batch Size · Attention/KV · State Checkpointing별 Weight · KV/State · Activation VRAM 시뮬레이터</p>
+        </div>
+
+        <div class="header-actions">
+          <div class="theme-switch" role="group" aria-label="Theme Switch">
+            <button type="button" class="theme-btn" data-theme-btn="dark">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+              </svg>
+              Black
+            </button>
+            <button type="button" class="theme-btn" data-theme-btn="light">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="5"></circle>
+                <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"></path>
+              </svg>
+              White
+            </button>
+          </div>
+          <button id="copy-link-btn" type="button" class="btn">링크 복사</button>
+        </div>
+      </div>
+
+      <div class="header-nav-row">
+        <nav class="nav-tabs" aria-label="Primary Navigation">
+          <button type="button" class="tab-btn active" data-tab-btn="calculator">Calculator</button>
+          <button type="button" class="tab-btn" data-tab-btn="table" id="table-tab-label">All Models Table</button>
+          <button type="button" class="tab-btn" data-tab-btn="kv-compare">KV &amp; Attention Compare</button>
+        </nav>
+        <span class="subtle">Precision Lab · Black / White Adaptive Theme</span>
+      </div>
+    </header>
+
+    <!-- TAB 1: CALCULATOR -->
+    <main id="tab-calculator" class="calc-layout">
+      <aside class="control-rail">
+        <section class="panel field-stack">
+          <div class="row-between">
+            <h2 class="section-title">1. LLM Model</h2>
+            <span id="model-count-badge" class="mono muted">11 / 11</span>
+          </div>
+          <input id="model-search" type="text" class="input" placeholder="모델명, 회사 또는 KV 스타일 검색..." />
+          <div id="org-chips" class="chip-group"></div>
+          <select id="model-select" class="select" aria-label="Select LLM Model"></select>
+          <div id="model-spec-banner" class="subpanel"></div>
+        </section>
+
+        <section class="panel field-stack">
+          <h2 class="section-title">2. Workload Parameters</h2>
+          <div>
+            <div class="row-between" style="margin-bottom: 6px;">
+              <label for="seq-input" class="muted">Sequence Length (S)</label>
+              <div style="display: flex; align-items: center; gap: 6px;">
+                <input id="seq-input" type="number" min="512" max="1048576" step="512" class="input input-sm mono" />
+                <span class="muted">tok</span>
+              </div>
+            </div>
+            <input id="seq-slider" type="range" min="9" max="20" step="0.1" class="range-slider" />
+            <div id="seq-presets" class="chip-group" style="margin-top: 6px;"></div>
+          </div>
+
+          <div class="divider-top">
+            <div class="row-between" style="margin-bottom: 6px;">
+              <label for="batch-input" class="muted">Batch Size (B)</label>
+              <div style="display: flex; align-items: center; gap: 6px;">
+                <input id="batch-input" type="number" min="1" max="256" step="1" class="input input-sm mono" />
+                <span class="muted">req</span>
+              </div>
+            </div>
+            <input id="batch-slider" type="range" min="1" max="256" step="1" class="range-slider" />
+            <div id="batch-presets" class="chip-group" style="margin-top: 6px;"></div>
+          </div>
+        </section>
+
+        <section class="panel field-stack">
+          <h2 class="section-title">3. Precision · KV &amp; State · Hardware</h2>
+          <div class="grid-2">
+            <div>
+              <label for="weight-dtype" class="muted" style="display: block; margin-bottom: 4px;">Weight Precision</label>
+              <select id="weight-dtype" class="select">
+                <option value="2">BF16 / FP16 (2B)</option>
+                <option value="1">FP8 (1B)</option>
+                <option value="0.55">INT4 / MXFP4 (0.55B)</option>
+              </select>
+            </div>
+            <div>
+              <label for="kv-dtype" class="muted" style="display: block; margin-bottom: 4px;">KV Cache Dtype</label>
+              <select id="kv-dtype" class="select">
+                <option value="2">BF16 / FP16 (2B)</option>
+                <option value="1">FP8 (1B)</option>
+                <option value="0.5">INT4 (0.5B)</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <div class="row-between" style="margin-bottom: 6px;">
+              <span class="muted">Attention / KV Style</span>
+              <span id="active-kv-label" class="mono" style="font-size: 12px;">Native</span>
+            </div>
+            <div id="kv-style-buttons" class="grid-3"></div>
+          </div>
+
+          <!-- State Checkpointing Control Sub-panel -->
+          <div id="state-ckpt-box" class="state-ckpt-box">
+            <div class="row-between">
+              <span style="font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px;">
+                <span class="dot" style="background: var(--series-4);"></span>
+                State Checkpointing
+              </span>
+              <span id="state-ckpt-badge" class="badge mono">-</span>
+            </div>
+            <div class="row-between">
+              <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer;">
+                <input id="state-ckpt-toggle" type="checkbox" checked style="accent-color: var(--series-4);" />
+                Save Checkpoints
+              </label>
+              <span class="subtle">SSM / Linear</span>
+            </div>
+            <div class="grid-2">
+              <div>
+                <label for="state-ckpt-interval" class="muted" style="display: block; margin-bottom: 4px;">Interval (K tok)</label>
+                <select id="state-ckpt-interval" class="select mono">
+                  <option value="256">256 tok</option>
+                  <option value="512">512 tok</option>
+                  <option value="1024">1K (1,024)</option>
+                  <option value="2048">2K (2,048)</option>
+                  <option value="4096">4K (4,096)</option>
+                  <option value="16384">16K (16,384)</option>
+                </select>
+              </div>
+              <div>
+                <label for="state-ckpt-bpp" class="muted" style="display: block; margin-bottom: 4px;">State Dtype</label>
+                <select id="state-ckpt-bpp" class="select">
+                  <option value="2">BF16 (2B)</option>
+                  <option value="4">FP32 (4B)</option>
+                </select>
+              </div>
+            </div>
+            <div id="state-ckpt-summary" class="mono muted">-</div>
+          </div>
+
+          <div class="divider-top">
+            <div class="row-between" style="margin-bottom: 6px;">
+              <span class="muted">Execution Phase</span>
+              <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px; cursor: pointer;">
+                <input id="flash-attn-toggle" type="checkbox" checked style="accent-color: var(--text-main);" />
+                FlashAttention
+              </label>
+            </div>
+            <div id="phase-buttons" class="grid-2"></div>
+          </div>
+
+          <div class="grid-hw divider-top">
+            <div>
+              <label for="gpu-select" class="muted" style="display: block; margin-bottom: 4px;">Target GPU</label>
+              <select id="gpu-select" class="select">
+                <option value="h100">H100 SXM (80 GB)</option>
+                <option value="h200">H200 SXM (141 GB)</option>
+                <option value="b200">B200 (192 GB)</option>
+                <option value="mi300x">MI300X (192 GB)</option>
+                <option value="rtx5090">RTX 5090 (32 GB)</option>
+              </select>
+            </div>
+            <div>
+              <label for="tp-select" class="muted" style="display: block; margin-bottom: 4px;">TP Degree</label>
+              <select id="tp-select" class="select mono">
+                <option value="1">TP 1</option>
+                <option value="2">TP 2</option>
+                <option value="4">TP 4</option>
+                <option value="8">TP 8</option>
+              </select>
+            </div>
+          </div>
+        </section>
+      </aside>
+
+      <div class="canvas-col">
+        <section class="kpi-grid">
+          <div class="panel kpi-card">
+            <div class="row-between">
+              <span class="muted">Total Memory</span>
+              <span id="fit-badge" class="status-pill"></span>
+            </div>
+            <div id="kpi-total" class="kpi-value mono">-</div>
+            <div id="kpi-per-gpu" class="muted mono">-</div>
+          </div>
+          <div class="panel kpi-card">
+            <div class="row-between">
+              <span class="muted" style="display: inline-flex; align-items: center; gap: 6px;"><span class="dot" style="background: var(--series-weight);"></span>Weights</span>
+              <span id="kpi-weight-pct" class="muted mono">-</span>
+            </div>
+            <div id="kpi-weight" class="kpi-value mono">-</div>
+            <div id="kpi-weight-note" class="muted">-</div>
+          </div>
+          <div class="panel kpi-card">
+            <div class="row-between">
+              <span class="muted" style="display: inline-flex; align-items: center; gap: 6px;"><span class="dot" style="background: var(--series-kv);"></span><span id="kpi-kv-title">KV Cache</span></span>
+              <span id="kpi-kv-pct" class="muted mono">-</span>
+            </div>
+            <div id="kpi-kv" class="kpi-value mono">-</div>
+            <div id="kpi-kv-saving" class="muted mono">-</div>
+          </div>
+          <div class="panel kpi-card">
+            <div class="row-between">
+              <span class="muted" style="display: inline-flex; align-items: center; gap: 6px;"><span class="dot" style="background: var(--series-act);"></span>Activations</span>
+              <span id="kpi-act-pct" class="muted mono">-</span>
+            </div>
+            <div id="kpi-act" class="kpi-value mono">-</div>
+            <div id="kpi-act-note" class="muted">-</div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="section-header">
+            <div>
+              <h2 class="section-title">Cluster VRAM Allocation &amp; Hardware Fit</h2>
+              <p id="vram-fit-summary" class="muted" style="margin-top: 2px;">-</p>
+            </div>
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px;">
+              <div class="legend-row">
+                <span class="legend-item"><span class="dot" style="background: var(--series-weight);"></span>Weights</span>
+                <span class="legend-item"><span class="dot" style="background: var(--series-kv);"></span>Attn KV</span>
+                <span id="legend-state" class="legend-item"><span class="dot state-stripe"></span>State + Ckpts</span>
+                <span class="legend-item"><span class="dot" style="background: var(--series-act);"></span>Activation</span>
+              </div>
+              <button id="jump-to-table-btn" type="button" class="btn">↓ 전체 모델 비교표</button>
+            </div>
+          </div>
+          <div class="stacked-bar">
+            <div id="bar-weight" class="stacked-seg mono" style="background: var(--series-weight);"></div>
+            <div id="bar-kv" class="stacked-seg mono" style="background: var(--series-kv);"></div>
+            <div id="bar-state" class="stacked-seg mono state-stripe"></div>
+            <div id="bar-act" class="stacked-seg mono" style="background: var(--series-act);"></div>
+          </div>
+          <div id="bar-scale-labels" class="row-between mono muted" style="margin-top: 6px;"></div>
+        </section>
+
+        <section class="panel">
+          <div class="section-header">
+            <div>
+              <h2 class="section-title">Memory Scaling Curve</h2>
+              <p id="scaling-insight" class="muted" style="margin-top: 2px;">-</p>
+            </div>
+            <div class="axis-toggle">
+              <button type="button" data-axis="seq" class="axis-btn active">By Sequence Length</button>
+              <button type="button" data-axis="batch" class="axis-btn">By Batch Size</button>
+            </div>
+          </div>
+          <div class="scroll-x">
+            <div id="scaling-chart-wrap" class="chart-min-w"></div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="section-header">
+            <h2 class="section-title">Calculation Formula Transparency</h2>
+            <span class="muted">1 GiB = 1024³ Bytes</span>
+          </div>
+          <div id="formula-breakdown" class="formula-grid"></div>
+        </section>
+      </div>
+    </main>
+
+    <!-- SHARED FULL-WIDTH ALL-MODELS COMPARISON MATRIX -->
+    <section id="all-models-section" style="display: flex; flex-direction: column; gap: 16px;">
+
+      <div id="table-inline-controls" class="panel hidden">
+        <div class="section-header" style="margin-bottom: 10px;">
+          <div>
+            <h2 class="section-title">Global Workload &amp; Cluster Conditions</h2>
+            <p class="muted" style="margin-top: 2px;">전체 모델 비교표에 실시간 반영되는 공통 워크로드 조건입니다 (Calculator 탭과 양방향 동기화).</p>
+          </div>
+          <button type="button" data-goto-calc class="btn">상세 Calculator로 이동 →</button>
+        </div>
+        <div class="inline-controls-bar">
+          <div>
+            <label for="tbl-seq-select" class="muted" style="display: block; margin-bottom: 4px;">Sequence Length (S)</label>
+            <select id="tbl-seq-select" class="select mono">
+              <option value="2048">2K (2,048)</option>
+              <option value="8192">8K (8,192)</option>
+              <option value="32768">32K (32,768)</option>
+              <option value="65536">64K (65,536)</option>
+              <option value="131072">128K (131,072)</option>
+              <option value="262144">256K (262,144)</option>
+              <option value="524288">512K (524,288)</option>
+              <option value="1048576">1M (1,048,576)</option>
+            </select>
+          </div>
+          <div>
+            <label for="tbl-batch-input" class="muted" style="display: block; margin-bottom: 4px;">Batch Size (B)</label>
+            <input id="tbl-batch-input" type="number" min="1" max="256" class="input mono" />
+          </div>
+          <div>
+            <label for="tbl-weight-dtype" class="muted" style="display: block; margin-bottom: 4px;">Weight Dtype</label>
+            <select id="tbl-weight-dtype" class="select">
+              <option value="2">BF16 / FP16 (2B)</option>
+              <option value="1">FP8 (1B)</option>
+              <option value="0.55">INT4 / MXFP4 (0.55B)</option>
+            </select>
+          </div>
+          <div>
+            <label for="tbl-kv-dtype" class="muted" style="display: block; margin-bottom: 4px;">KV Cache Dtype</label>
+            <select id="tbl-kv-dtype" class="select">
+              <option value="2">BF16 / FP16 (2B)</option>
+              <option value="1">FP8 (1B)</option>
+              <option value="0.5">INT4 (0.5B)</option>
+            </select>
+          </div>
+          <div>
+            <label for="tbl-state-ckpt" class="muted" style="display: block; margin-bottom: 4px;">State Ckpt (SSM)</label>
+            <select id="tbl-state-ckpt" class="select mono">
+              <option value="0">OFF (1 state)</option>
+              <option value="256">Every 256 tok</option>
+              <option value="512">Every 512 tok</option>
+              <option value="1024">Every 1K tok</option>
+              <option value="2048">Every 2K tok</option>
+              <option value="4096">Every 4K tok</option>
+              <option value="16384">Every 16K tok</option>
+            </select>
+          </div>
+          <div>
+            <label for="tbl-phase-select" class="muted" style="display: block; margin-bottom: 4px;">Execution Phase</label>
+            <select id="tbl-phase-select" class="select">
+              <option value="Prefill">Inference: Prefill</option>
+              <option value="Decode">Inference: Decode</option>
+              <option value="TrainCkpt">Train (Ckpt ON)</option>
+              <option value="TrainFull">Train (Full)</option>
+            </select>
+          </div>
+          <div>
+            <label for="tbl-gpu-select" class="muted" style="display: block; margin-bottom: 4px;">Target GPU</label>
+            <select id="tbl-gpu-select" class="select">
+              <option value="h100">H100 SXM (80 GB)</option>
+              <option value="h200">H200 SXM (141 GB)</option>
+              <option value="b200">B200 (192 GB)</option>
+              <option value="mi300x">MI300X (192 GB)</option>
+              <option value="rtx5090">RTX 5090 (32 GB)</option>
+            </select>
+          </div>
+          <div>
+            <label for="tbl-tp-select" class="muted" style="display: block; margin-bottom: 4px;">TP Degree</label>
+            <select id="tbl-tp-select" class="select mono">
+              <option value="1">TP 1</option>
+              <option value="2">TP 2</option>
+              <option value="4">TP 4</option>
+              <option value="8">TP 8</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="section-header">
+          <div>
+            <h2 class="section-title">Pinned Models Side-by-Side (Max 4)</h2>
+            <p id="catalog-subtitle" class="muted" style="margin-top: 2px;">-</p>
+          </div>
+          <span id="catalog-checked-count" class="mono muted">4 / 4 selected</span>
+        </div>
+        <div id="catalog-compare-bars" style="display: flex; flex-direction: column; gap: 10px;"></div>
+      </div>
+
+      <div class="panel" style="display: flex; flex-direction: column; gap: 12px;">
+        <div class="table-toolbar">
+          <div>
+            <h2 class="section-title">All Models Memory Comparison Matrix</h2>
+            <p class="muted" style="margin-top: 2px;">컬럼 헤더 클릭으로 정렬 · 모델 체크로 상단 누적 막대 비교 · Stateful 모델은 State + Checkpoint 오버헤드 별도 표시</p>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+            <button id="export-csv-btn" type="button" class="btn">CSV 다운로드</button>
+            <button id="copy-md-btn" type="button" class="btn">Markdown 복사</button>
+          </div>
+        </div>
+
+        <div class="table-filters">
+          <input id="table-search" type="text" class="input" style="min-width: 210px;" placeholder="모델명, 회사, KV, 아키텍처 검색..." />
+          <select id="table-org-filter" class="select" aria-label="Filter by Org"></select>
+          <select id="table-kv-filter" class="select" aria-label="Filter by KV Style">
+            <option value="All">All KV Styles</option>
+            <option value="GQA">GQA</option>
+            <option value="MLA">MLA</option>
+            <option value="Hybrid SWA">Hybrid SWA</option>
+            <option value="Hybrid SSM">Hybrid SSM</option>
+          </select>
+          <select id="table-arch-filter" class="select" aria-label="Filter by Architecture">
+            <option value="All">All Arch</option>
+            <option value="Dense">Dense</option>
+            <option value="MoE">MoE</option>
+            <option value="Hybrid SSM">Hybrid SSM</option>
+          </select>
+          <select id="table-fit-filter" class="select" aria-label="Filter by Fit Status">
+            <option value="All">All Fit Status</option>
+            <option value="Fits">Fits Only (≤100%)</option>
+            <option value="OOM">OOM Only (&gt;100%)</option>
+          </select>
+        </div>
+
+        <div id="table-stats-strip" class="table-stats-strip mono"></div>
+
+        <div class="table-scroll-frame">
+          <table class="data-table">
+            <thead id="all-models-thead"></thead>
+            <tbody id="catalog-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: KV & ATTENTION COMPARE -->
+    <section id="tab-kv-compare" class="hidden" style="display: flex; flex-direction: column; gap: 16px;">
+      <div class="panel">
+        <div class="section-header">
+          <div>
+            <h2 class="section-title">Attention &amp; KV / State Cache Architecture Comparison</h2>
+            <p id="kv-compare-subtitle" class="muted" style="margin-top: 2px;">-</p>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+            <label class="muted" style="display: inline-flex; align-items: center; gap: 6px;">
+              State Ckpt:
+              <select id="kv-cmp-state-ckpt" class="select mono" style="width: auto;">
+                <option value="0">OFF (1 state)</option>
+                <option value="256">Every 256 tok</option>
+                <option value="512">Every 512 tok</option>
+                <option value="1024">Every 1K tok</option>
+                <option value="2048">Every 2K tok</option>
+                <option value="4096">Every 4K tok</option>
+                <option value="16384">Every 16K tok</option>
+              </select>
+            </label>
+            <button type="button" data-goto-calc class="btn">Calculator 설정 변경하기 →</button>
+          </div>
+        </div>
+        <div id="kv-style-bars" style="display: flex; flex-direction: column; gap: 12px;"></div>
+      </div>
+
+      <div class="panel">
+        <div style="margin-bottom: 10px;">
+          <h2 class="section-title">KV + State Cache Growth Across Context Length (2K → 256K)</h2>
+          <p class="muted" style="margin-top: 2px;">동일한 Layer/Head/Batch 조건에서 Hybrid SSM(No Ckpt)의 평탄함과 State Checkpoint 주기 활성화 시 계단·선형 증가폭을 함께 비교합니다.</p>
+        </div>
+        <div class="scroll-x">
+          <div id="kv-multi-curve-wrap" class="chart-min-w"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="./calculator.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,1683 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Model-Memory-Calculator · Precision Lab (State Checkpointing)</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    /* Precision Lab Black (Dark) / White (Light) tokens scoped to #app */
+    #app[data-theme="dark"] {
+      --pl-bg-page: #09090b;
+      --pl-bg-card: #111216;
+      --pl-bg-sub: #181a20;
+      --pl-bg-hover: #20232b;
+      --pl-border-main: #272932;
+      --pl-border-sub: #1e2028;
+      --pl-text-main: #fafafa;
+      --pl-text-muted: #a1a1aa;
+      --pl-text-subtle: #71717a;
+      --pl-btn-primary-bg: #fafafa;
+      --pl-btn-primary-fg: #09090b;
+      --pl-series-weight: #60a5fa;
+      --pl-series-kv: #34d399;
+      --pl-series-act: #fbbf24;
+      --pl-series-4: #c084fc;
+      --pl-series-5: #f472b6;
+      --pl-series-6: #38bdf8;
+      --pl-status-ok: #34d399;
+      --pl-status-warn: #fbbf24;
+      --pl-status-err: #f87171;
+      --pl-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+    }
+
+    #app[data-theme="light"] {
+      --pl-bg-page: #f8f9fa;
+      --pl-bg-card: #ffffff;
+      --pl-bg-sub: #f4f4f5;
+      --pl-bg-hover: #eceef2;
+      --pl-border-main: #e4e4e7;
+      --pl-border-sub: #edeff2;
+      --pl-text-main: #09090b;
+      --pl-text-muted: #52525b;
+      --pl-text-subtle: #71717a;
+      --pl-btn-primary-bg: #09090b;
+      --pl-btn-primary-fg: #ffffff;
+      --pl-series-weight: #2563eb;
+      --pl-series-kv: #059669;
+      --pl-series-act: #d97706;
+      --pl-series-4: #7c3aed;
+      --pl-series-5: #db2777;
+      --pl-series-6: #0284c7;
+      --pl-status-ok: #059669;
+      --pl-status-warn: #d97706;
+      --pl-status-err: #dc2626;
+      --pl-shadow: 0 1px 3px rgba(9, 9, 11, 0.06);
+    }
+
+    #app {
+      background-color: var(--pl-bg-page);
+      color: var(--pl-text-main);
+      transition: background-color 180ms ease, color 180ms ease;
+    }
+
+    .pl-panel {
+      background-color: var(--pl-bg-card);
+      border: 1px solid var(--pl-border-main);
+      border-radius: 10px;
+      box-shadow: var(--pl-shadow);
+      transition: background-color 180ms ease, border-color 180ms ease;
+    }
+
+    .pl-subpanel {
+      background-color: var(--pl-bg-sub);
+      border: 1px solid var(--pl-border-sub);
+      border-radius: 8px;
+      transition: background-color 180ms ease, border-color 180ms ease;
+    }
+
+    .pl-state-box {
+      background-color: var(--pl-bg-sub);
+      border: 1px solid var(--pl-border-sub);
+      border-left: 3px solid var(--pl-border-main);
+      border-radius: 8px;
+      transition: border-color 180ms ease, opacity 180ms ease;
+    }
+
+    .pl-state-box.is-active {
+      border-left-color: var(--pl-series-4);
+    }
+
+    .pl-state-box.is-inactive {
+      opacity: 0.72;
+    }
+
+    .pl-state-stripe {
+      background-color: var(--pl-series-4);
+      background-image: repeating-linear-gradient(
+        -45deg,
+        rgba(255, 255, 255, 0.18) 0px,
+        rgba(255, 255, 255, 0.18) 4px,
+        transparent 4px,
+        transparent 8px
+      );
+    }
+
+    .pl-input {
+      background-color: var(--pl-bg-sub);
+      border: 1px solid var(--pl-border-main);
+      color: var(--pl-text-main);
+      border-radius: 8px;
+    }
+
+    .pl-input::placeholder {
+      color: var(--pl-text-subtle);
+    }
+
+    .pl-btn-primary {
+      background-color: var(--pl-btn-primary-bg);
+      color: var(--pl-btn-primary-fg);
+      border: 1px solid var(--pl-btn-primary-bg);
+    }
+
+    .pl-btn-ghost {
+      background-color: var(--pl-bg-sub);
+      color: var(--pl-text-muted);
+      border: 1px solid var(--pl-border-main);
+    }
+
+    .pl-btn-ghost:hover {
+      background-color: var(--pl-bg-hover);
+      color: var(--pl-text-main);
+    }
+
+    .pl-range {
+      accent-color: var(--pl-btn-primary-bg);
+    }
+
+    .pl-table-frame {
+      max-height: 540px;
+      overflow: auto;
+      border: 1px solid var(--pl-border-sub);
+      border-radius: 8px;
+    }
+
+    .pl-table-frame thead th {
+      position: sticky;
+      top: 0;
+      z-index: 3;
+      background-color: var(--pl-bg-card);
+    }
+
+    .pl-table-frame .col-sticky {
+      position: sticky;
+      left: 0;
+      z-index: 2;
+      background-color: var(--pl-bg-card);
+      border-right: 1px solid var(--pl-border-sub);
+    }
+
+    .pl-table-frame thead th.col-sticky {
+      z-index: 4;
+    }
+
+    .pl-table-frame tr.is-loaded .col-sticky {
+      background-color: var(--pl-bg-sub);
+    }
+
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body class="bg-transparent antialiased m-0 p-0">
+  <div id="app" data-theme="dark" class="min-w-0 w-full px-3 sm:px-6 py-4 sm:py-6 rounded-xl">
+    <div class="max-w-7xl mx-auto space-y-4">
+
+      <!-- Top Header & Black/White Theme Switcher -->
+      <header class="pl-panel p-4 sm:p-5 space-y-3">
+        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <div class="min-w-0 space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="inline-flex items-center justify-center w-7 h-7 rounded-lg shrink-0" style="background: var(--pl-btn-primary-bg); color: var(--pl-btn-primary-fg);">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="4" y="4" width="16" height="16" rx="2"></rect>
+                  <path d="M9 9h6v6H9z"></path>
+                  <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"></path>
+                </svg>
+              </span>
+              <h1 class="text-base sm:text-lg font-semibold tracking-tight" style="color: var(--pl-text-main);">Model-Memory-Calculator</h1>
+              <span class="text-xs font-medium px-2.5 py-0.5 rounded-full border" style="background: var(--pl-bg-sub); border-color: var(--pl-border-main); color: var(--pl-text-muted);">
+                Precision Lab · GitHub Pages
+              </span>
+            </div>
+            <p class="text-xs" style="color: var(--pl-text-muted);">
+              Sequence Length · Batch Size · Attention/KV · State Checkpointing별 Weight · KV/State · Activation VRAM 시뮬레이터
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="inline-flex items-center p-0.5 rounded-full border" style="background: var(--pl-bg-sub); border-color: var(--pl-border-main);" role="group" aria-label="Black or White Theme">
+              <button type="button" data-theme-btn="dark" class="theme-btn text-xs font-medium px-3 py-1 rounded-full inline-flex items-center gap-1.5 whitespace-nowrap transition-colors">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+                </svg>
+                Black
+              </button>
+              <button type="button" data-theme-btn="light" class="theme-btn text-xs font-medium px-3 py-1 rounded-full inline-flex items-center gap-1.5 whitespace-nowrap transition-colors">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="12" cy="12" r="5"></circle>
+                  <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"></path>
+                </svg>
+                White
+              </button>
+            </div>
+
+            <button id="open-tokens-btn" type="button" class="pl-btn-ghost text-xs font-medium px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M16 18l6-6-6-6M8 6l-6 6 6 6"></path>
+              </svg>
+              CSS 토큰 보기
+            </button>
+          </div>
+        </div>
+
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pt-2 border-t" style="border-color: var(--pl-border-sub);">
+          <nav class="flex items-center gap-1 overflow-x-auto no-scrollbar" aria-label="Primary Tabs">
+            <button type="button" data-tab-btn="calculator" class="tab-btn text-xs font-medium px-3 py-1.5 rounded-lg whitespace-nowrap inline-flex items-center gap-1.5">
+              Calculator
+            </button>
+            <button type="button" data-tab-btn="table" class="tab-btn text-xs font-medium px-3 py-1.5 rounded-lg whitespace-nowrap inline-flex items-center gap-1.5">
+              All Models Table (11)
+            </button>
+            <button type="button" data-tab-btn="kv-compare" class="tab-btn text-xs font-medium px-3 py-1.5 rounded-lg whitespace-nowrap inline-flex items-center gap-1.5">
+              KV &amp; Attention Compare
+            </button>
+          </nav>
+          <span id="theme-status-label" class="text-xs" style="color: var(--pl-text-subtle);"></span>
+        </div>
+      </header>
+
+      <!-- TAB 1: CALCULATOR -->
+      <main id="tab-calculator" class="grid grid-cols-1 lg:grid-cols-[350px_minmax(0,1fr)] gap-4 items-start">
+
+        <!-- Left Control Rail -->
+        <aside class="space-y-4 lg:sticky lg:top-4 min-w-0">
+
+          <section class="pl-panel p-4 space-y-3 min-w-0">
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="text-xs font-semibold">1. LLM Model (Recent 6M HF)</h2>
+              <span id="model-count-badge" class="text-xs font-mono" style="color: var(--pl-text-muted);">11 / 11</span>
+            </div>
+
+            <input id="model-search" type="text" placeholder="모델명 또는 회사 검색 (e.g. Qwen, Nemotron)..." class="pl-input w-full text-xs px-3 py-2 focus:outline-none" />
+            <div id="org-chips" class="flex flex-wrap gap-1.5"></div>
+            <div>
+              <label for="model-select" class="sr-only">Model Selection</label>
+              <select id="model-select" class="pl-input w-full text-xs font-medium px-2.5 py-2 focus:outline-none"></select>
+            </div>
+            <div id="model-spec-banner" class="pl-subpanel p-2.5 space-y-1.5 text-xs"></div>
+          </section>
+
+          <section class="pl-panel p-4 space-y-3.5 min-w-0">
+            <h2 class="text-xs font-semibold">2. Workload Parameters</h2>
+
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <label for="seq-input" class="text-xs font-medium" style="color: var(--pl-text-muted);">Sequence Length (S)</label>
+                <div class="flex items-center gap-1.5">
+                  <input id="seq-input" type="number" min="512" max="1048576" step="512" class="pl-input w-24 text-right font-mono tabular-nums text-xs px-2 py-1" />
+                  <span class="text-xs" style="color: var(--pl-text-muted);">tok</span>
+                </div>
+              </div>
+              <input id="seq-slider" type="range" min="9" max="20" step="0.1" class="pl-range w-full cursor-pointer" />
+              <div id="seq-presets" class="flex flex-wrap gap-1"></div>
+            </div>
+
+            <div class="space-y-1.5 pt-2 border-t" style="border-color: var(--pl-border-sub);">
+              <div class="flex items-center justify-between gap-2">
+                <label for="batch-input" class="text-xs font-medium" style="color: var(--pl-text-muted);">Batch Size (B)</label>
+                <div class="flex items-center gap-1.5">
+                  <input id="batch-input" type="number" min="1" max="256" step="1" class="pl-input w-20 text-right font-mono tabular-nums text-xs px-2 py-1" />
+                  <span class="text-xs" style="color: var(--pl-text-muted);">req</span>
+                </div>
+              </div>
+              <input id="batch-slider" type="range" min="1" max="256" step="1" class="pl-range w-full cursor-pointer" />
+              <div id="batch-presets" class="flex flex-wrap gap-1"></div>
+            </div>
+          </section>
+
+          <section class="pl-panel p-4 space-y-3 min-w-0">
+            <h2 class="text-xs font-semibold">3. Precision · KV &amp; State · Hardware</h2>
+
+            <div class="grid grid-cols-2 gap-2">
+              <div class="space-y-1">
+                <label for="weight-dtype" class="block text-xs" style="color: var(--pl-text-muted);">Weight Precision</label>
+                <select id="weight-dtype" class="pl-input w-full text-xs px-2 py-1.5">
+                  <option value="2">BF16 / FP16 (2B)</option>
+                  <option value="1">FP8 (1B)</option>
+                  <option value="0.55">INT4 / MXFP4 (0.55B)</option>
+                </select>
+              </div>
+              <div class="space-y-1">
+                <label for="kv-dtype" class="block text-xs" style="color: var(--pl-text-muted);">KV Cache Dtype</label>
+                <select id="kv-dtype" class="pl-input w-full text-xs px-2 py-1.5">
+                  <option value="2">BF16 / FP16 (2B)</option>
+                  <option value="1">FP8 (1B)</option>
+                  <option value="0.5">INT4 (0.5B)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="space-y-1.5 pt-1">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs" style="color: var(--pl-text-muted);">Attention / KV Style</span>
+                <span id="active-kv-label" class="text-xs font-mono">Native</span>
+              </div>
+              <div id="kv-style-buttons" class="grid grid-cols-2 sm:grid-cols-3 gap-1"></div>
+            </div>
+
+            <!-- State Checkpointing Control Sub-panel -->
+            <div id="state-ckpt-box" class="pl-state-box p-2.5 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-semibold inline-flex items-center gap-1.5">
+                  <span class="w-2 h-2 inline-block rounded-sm" style="background: var(--pl-series-4);"></span>
+                  State Checkpointing
+                </span>
+                <span id="state-ckpt-badge" class="text-xs font-mono px-2 py-0.5 rounded-full border" style="background: var(--pl-bg-card); border-color: var(--pl-border-main);">-</span>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <label class="inline-flex items-center gap-1.5 text-xs cursor-pointer">
+                  <input id="state-ckpt-toggle" type="checkbox" checked style="accent-color: var(--pl-series-4);" />
+                  Save Checkpoints
+                </label>
+                <span class="text-xs" style="color: var(--pl-text-subtle);">SSM / Linear</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div class="space-y-1">
+                  <label for="state-ckpt-interval" class="block text-xs" style="color: var(--pl-text-muted);">Interval (K tok)</label>
+                  <select id="state-ckpt-interval" class="pl-input w-full text-xs font-mono px-2 py-1.5">
+                    <option value="256">256 tok</option>
+                    <option value="512">512 tok</option>
+                    <option value="1024">1K (1,024)</option>
+                    <option value="2048">2K (2,048)</option>
+                    <option value="4096">4K (4,096)</option>
+                    <option value="16384">16K (16,384)</option>
+                  </select>
+                </div>
+                <div class="space-y-1">
+                  <label for="state-ckpt-bpp" class="block text-xs" style="color: var(--pl-text-muted);">State Dtype</label>
+                  <select id="state-ckpt-bpp" class="pl-input w-full text-xs px-2 py-1.5">
+                    <option value="2">BF16 (2B)</option>
+                    <option value="4">FP32 (4B)</option>
+                  </select>
+                </div>
+              </div>
+              <div id="state-ckpt-summary" class="text-xs font-mono" style="color: var(--pl-text-muted);">-</div>
+            </div>
+
+            <div class="space-y-1.5 pt-2 border-t" style="border-color: var(--pl-border-sub);">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs" style="color: var(--pl-text-muted);">Execution Phase</span>
+                <label class="inline-flex items-center gap-1.5 text-xs cursor-pointer">
+                  <input id="flash-attn-toggle" type="checkbox" checked class="pl-range" />
+                  FlashAttention
+                </label>
+              </div>
+              <div id="phase-buttons" class="grid grid-cols-2 gap-1"></div>
+            </div>
+
+            <div class="grid grid-cols-[minmax(0,1fr)_96px] gap-2 pt-2 border-t" style="border-color: var(--pl-border-sub);">
+              <div class="space-y-1">
+                <label for="gpu-select" class="block text-xs" style="color: var(--pl-text-muted);">Target GPU</label>
+                <select id="gpu-select" class="pl-input w-full text-xs px-2 py-1.5">
+                  <option value="80">H100 SXM (80 GB)</option>
+                  <option value="141">H200 SXM (141 GB)</option>
+                  <option value="192">B200 (192 GB)</option>
+                  <option value="192_mi">MI300X (192 GB)</option>
+                  <option value="32">RTX 5090 (32 GB)</option>
+                </select>
+              </div>
+              <div class="space-y-1">
+                <label for="tp-select" class="block text-xs" style="color: var(--pl-text-muted);">TP Degree</label>
+                <select id="tp-select" class="pl-input w-full text-xs font-mono px-2 py-1.5">
+                  <option value="1">TP 1</option>
+                  <option value="2">TP 2</option>
+                  <option value="4">TP 4</option>
+                  <option value="8">TP 8</option>
+                </select>
+              </div>
+            </div>
+          </section>
+        </aside>
+
+        <!-- Right Canvas -->
+        <div class="space-y-4 min-w-0">
+
+          <section class="grid grid-cols-2 xl:grid-cols-4 gap-3">
+            <div class="pl-panel p-4 space-y-1.5 min-w-0">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-xs" style="color: var(--pl-text-muted);">Total Memory</span>
+                <span id="fit-badge" class="text-xs font-semibold px-2 py-0.5 rounded-full"></span>
+              </div>
+              <div id="kpi-total" class="text-xl sm:text-2xl font-bold font-mono tabular-nums">-</div>
+              <div id="kpi-per-gpu" class="text-xs font-mono tabular-nums" style="color: var(--pl-text-muted);">-</div>
+            </div>
+
+            <div class="pl-panel p-4 space-y-1.5 min-w-0">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-xs inline-flex items-center gap-1.5" style="color: var(--pl-text-muted);">
+                  <span class="w-2.5 h-2.5 inline-block rounded-sm" style="background: var(--pl-series-weight);"></span>
+                  Weights
+                </span>
+                <span id="kpi-weight-pct" class="text-xs font-mono tabular-nums" style="color: var(--pl-text-muted);">-</span>
+              </div>
+              <div id="kpi-weight" class="text-xl sm:text-2xl font-bold font-mono tabular-nums">-</div>
+              <div id="kpi-weight-note" class="text-xs truncate" style="color: var(--pl-text-muted);">-</div>
+            </div>
+
+            <div class="pl-panel p-4 space-y-1.5 min-w-0">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-xs inline-flex items-center gap-1.5" style="color: var(--pl-text-muted);">
+                  <span class="w-2.5 h-2.5 inline-block rounded-sm" style="background: var(--pl-series-kv);"></span>
+                  <span id="kpi-kv-title">KV Cache</span>
+                </span>
+                <span id="kpi-kv-pct" class="text-xs font-mono tabular-nums" style="color: var(--pl-text-muted);">-</span>
+              </div>
+              <div id="kpi-kv" class="text-xl sm:text-2xl font-bold font-mono tabular-nums">-</div>
+              <div id="kpi-kv-saving" class="text-xs font-mono truncate" style="color: var(--pl-text-muted);">-</div>
+            </div>
+
+            <div class="pl-panel p-4 space-y-1.5 min-w-0">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-xs inline-flex items-center gap-1.5" style="color: var(--pl-text-muted);">
+                  <span class="w-2.5 h-2.5 inline-block rounded-sm" style="background: var(--pl-series-act);"></span>
+                  Activations
+                </span>
+                <span id="kpi-act-pct" class="text-xs font-mono tabular-nums" style="color: var(--pl-text-muted);">-</span>
+              </div>
+              <div id="kpi-act" class="text-xl sm:text-2xl font-bold font-mono tabular-nums">-</div>
+              <div id="kpi-act-note" class="text-xs truncate" style="color: var(--pl-text-muted);">-</div>
+            </div>
+          </section>
+
+          <section class="pl-panel p-4 space-y-3 min-w-0">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-xs font-semibold">Cluster VRAM Allocation &amp; Hardware Fit</h2>
+                <p id="vram-fit-summary" class="text-xs mt-0.5" style="color: var(--pl-text-muted);">-</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-3 text-xs" style="color: var(--pl-text-muted);">
+                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 inline-block rounded-sm" style="background: var(--pl-series-weight);"></span>Weights</span>
+                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 inline-block rounded-sm" style="background: var(--pl-series-kv);"></span>Attn KV</span>
+                <span id="legend-state" class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 inline-block rounded-sm pl-state-stripe"></span>State + Ckpts</span>
+                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 inline-block rounded-sm" style="background: var(--pl-series-act);"></span>Activation</span>
+                <button id="jump-to-table-btn" type="button" class="pl-btn-ghost text-xs font-medium px-2.5 py-1 rounded-lg">↓ 전체 모델 비교표</button>
+              </div>
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="pl-subpanel relative w-full h-8 overflow-hidden flex">
+                <div id="bar-weight" class="h-full transition-all duration-200 flex items-center justify-center text-xs font-mono font-semibold overflow-hidden" style="background: var(--pl-series-weight); color: #ffffff;"></div>
+                <div id="bar-kv" class="h-full transition-all duration-200 flex items-center justify-center text-xs font-mono font-semibold overflow-hidden" style="background: var(--pl-series-kv); color: #ffffff;"></div>
+                <div id="bar-state" class="h-full transition-all duration-200 flex items-center justify-center text-xs font-mono font-semibold overflow-hidden pl-state-stripe" style="color: #ffffff;"></div>
+                <div id="bar-act" class="h-full transition-all duration-200 flex items-center justify-center text-xs font-mono font-semibold overflow-hidden" style="background: var(--pl-series-act); color: #ffffff;"></div>
+              </div>
+              <div id="bar-scale-labels" class="flex items-center justify-between text-xs font-mono tabular-nums" style="color: var(--pl-text-muted);"></div>
+            </div>
+          </section>
+
+          <section class="pl-panel p-4 space-y-3 min-w-0">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div>
+                <h2 class="text-xs font-semibold">Memory Scaling Curve</h2>
+                <p id="scaling-insight" class="text-xs mt-0.5" style="color: var(--pl-text-muted);">-</p>
+              </div>
+              <div class="inline-flex items-center p-0.5 rounded-lg border self-start" style="background: var(--pl-bg-sub); border-color: var(--pl-border-main);">
+                <button type="button" data-axis="seq" class="axis-btn text-xs font-medium px-2.5 py-1 rounded-md whitespace-nowrap">By Sequence Length</button>
+                <button type="button" data-axis="batch" class="axis-btn text-xs font-medium px-2.5 py-1 rounded-md whitespace-nowrap">By Batch Size</button>
+              </div>
+            </div>
+
+            <div class="w-full overflow-x-auto">
+              <div id="scaling-chart-wrap" class="relative min-w-[460px]"></div>
+            </div>
+          </section>
+
+          <section class="pl-panel p-4 space-y-2.5 min-w-0">
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="text-xs font-semibold">Calculation Formula Transparency</h2>
+              <span class="text-xs" style="color: var(--pl-text-muted);">1 GiB = 1024³ Bytes</span>
+            </div>
+            <div id="formula-breakdown" class="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs"></div>
+          </section>
+        </div>
+      </main>
+
+      <!-- SHARED FULL-WIDTH ALL-MODELS COMPARISON MATRIX -->
+      <section id="all-models-section" class="space-y-4">
+
+        <div id="table-inline-controls" class="hidden pl-panel p-4 space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <h2 class="text-xs font-semibold">Global Workload &amp; Cluster Conditions</h2>
+              <p class="text-xs mt-0.5" style="color: var(--pl-text-muted);">전체 모델 비교표에 실시간 반영되는 공통 워크로드 조건입니다 (Calculator 탭과 양방향 동기화).</p>
+            </div>
+            <button type="button" data-goto-calc class="pl-btn-ghost text-xs font-medium px-3 py-1.5 rounded-lg self-start">상세 Calculator로 이동 →</button>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5 items-end">
+            <div class="space-y-1">
+              <label for="tbl-seq-select" class="block text-xs" style="color: var(--pl-text-muted);">Sequence Length</label>
+              <select id="tbl-seq-select" class="pl-input w-full text-xs font-mono px-2 py-1.5">
+                <option value="2048">2K (2,048)</option>
+                <option value="8192">8K (8,192)</option>
+                <option value="32768">32K (32,768)</option>
+                <option value="65536">64K (65,536)</option>
+                <option value="131072">128K (131,072)</option>
+                <option value="262144">256K (262,144)</option>
+                <option value="524288">512K (524,288)</option>
+                <option value="1048576">1M (1,048,576)</option>
+              </select>
+            </div>
+            <div class="space-y-1">
+              <label for="tbl-batch-input" class="block text-xs" style="color: var(--pl-text-muted);">Batch Size</label>
+              <input id="tbl-batch-input" type="number" min="1" max="256" class="pl-input w-full text-xs font-mono px-2 py-1.5" />
+            </div>
+            <div class="space-y-1">
+              <label for="tbl-weight-dtype" class="block text-xs" style="color: var(--pl-text-muted);">Weight Dtype</label>
+              <select id="tbl-weight-dtype" class="pl-input w-full text-xs px-2 py-1.5">
+                <option value="2">BF16 / FP16 (2B)</option>
+                <option value="1">FP8 (1B)</option>
+                <option value="0.55">INT4 / MXFP4 (0.55B)</option>
+              </select>
+            </div>
+            <div class="space-y-1">
+              <label for="tbl-kv-dtype" class="block text-xs" style="color: var(--pl-text-muted);">KV Cache Dtype</label>
+              <select id="tbl-kv-dtype" class="pl-input w-full text-xs px-2 py-1.5">
+                <option value="2">BF16 / FP16 (2B)</option>
+                <option value="1">FP8 (1B)</option>
+                <option value="0.5">INT4 (0.5B)</option>
+              </select>
+            </div>
+            <div class="space-y-1">
+              <label for="tbl-state-ckpt" class="block text-xs" style="color: var(--pl-text-muted);">State Ckpt (SSM)</label>
+              <select id="tbl-state-ckpt" class="pl-input w-full text-xs font-mono px-2 py-1.5">
+                <option value="0">OFF (1 state)</option>
+                <option value="256">Every 256 tok</option>
+                <option value="512">Every 512 tok</option>
+                <option value="1024">Every 1K tok</option>
+                <option value="2048">Every 2K tok</option>
+                <option value="4096">Every 4K tok</option>
+                <option value="16384">Every 16K tok</option>
+              </select>
+            </div>
+            <div class="space-y-1">
+              <label for="tbl-phase-select" class="block text-xs" style="color: var(--pl-text-muted);">Execution Phase</label>
+              <select id="tbl-phase-select" class="pl-input w-full text-xs px-2 py-1.5">
+                <option value="Prefill">Inference: Prefill</option>
+                <option value="Decode">Inference: Decode</option>
+                <option value="TrainCkpt">Train (Ckpt ON)</option>
+                <option value="TrainFull">Train (Full)</option>
+              </select>
+            </div>
+            <div class="space-y-1">
+              <label for="tbl-gpu-select" class="block text-xs" style="color: var(--pl-text-muted);">Target GPU</label>
+              <select id="tbl-gpu-select" class="pl-input w-full text-xs px-2 py-1.5">
+                <option value="80">H100 SXM (80 GB)</option>
+                <option value="141">H200 SXM (141 GB)</option>
+                <option value="192">B200 (192 GB)</option>
+                <option value="192_mi">MI300X (192 GB)</option>
+                <option value="32">RTX 5090 (32 GB)</option>
+              </select>
+            </div>
+            <div class="space-y-1">
+              <label for="tbl-tp-select" class="block text-xs" style="color: var(--pl-text-muted);">TP Degree</label>
+              <select id="tbl-tp-select" class="pl-input w-full text-xs font-mono px-2 py-1.5">
+                <option value="1">TP 1</option>
+                <option value="2">TP 2</option>
+                <option value="4">TP 4</option>
+                <option value="8">TP 8</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="pl-panel p-4 space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <h2 class="text-xs font-semibold">Pinned Models Side-by-Side (Max 4)</h2>
+              <p id="catalog-subtitle" class="text-xs mt-0.5" style="color: var(--pl-text-muted);">-</p>
+            </div>
+            <span class="text-xs font-mono" style="color: var(--pl-text-muted);" id="catalog-checked-count">4 / 4 selected</span>
+          </div>
+          <div id="catalog-compare-bars" class="space-y-2.5"></div>
+        </div>
+
+        <div class="pl-panel p-4 space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <h2 class="text-xs font-semibold">All Models Memory Comparison Matrix</h2>
+              <p class="text-xs mt-0.5" style="color: var(--pl-text-muted);">컬럼 헤더 클릭으로 정렬 · 모델 체크로 상단 누적 막대 비교 · Stateful 모델은 State + Checkpoint 오버헤드 별도 표시</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="export-csv-btn" type="button" class="pl-btn-ghost text-xs font-medium px-3 py-1.5 rounded-lg">CSV 다운로드</button>
+              <button id="copy-md-btn" type="button" class="pl-btn-ghost text-xs font-medium px-3 py-1.5 rounded-lg">Markdown 복사</button>
+              <span id="export-status" class="text-xs" style="color: var(--pl-status-ok);"></span>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <input id="table-search" type="text" placeholder="모델명, 회사, KV, 아키텍처 검색..." class="pl-input w-full sm:w-56 text-xs px-3 py-1.5" />
+            <select id="table-org-filter" class="pl-input text-xs px-2.5 py-1.5" aria-label="Filter by Org"></select>
+            <select id="table-kv-filter" class="pl-input text-xs px-2.5 py-1.5" aria-label="Filter by KV Style">
+              <option value="All">All KV Styles</option>
+              <option value="GQA">GQA</option>
+              <option value="MLA">MLA</option>
+              <option value="Hybrid SWA">Hybrid SWA</option>
+              <option value="Hybrid SSM">Hybrid SSM</option>
+            </select>
+            <select id="table-arch-filter" class="pl-input text-xs px-2.5 py-1.5" aria-label="Filter by Architecture">
+              <option value="All">All Arch</option>
+              <option value="Dense">Dense</option>
+              <option value="MoE">MoE</option>
+              <option value="Hybrid SSM">Hybrid SSM</option>
+            </select>
+            <select id="table-fit-filter" class="pl-input text-xs px-2.5 py-1.5" aria-label="Filter by Fit Status">
+              <option value="All">All Fit Status</option>
+              <option value="Fits">Fits Only (≤100%)</option>
+              <option value="OOM">OOM Only (&gt;100%)</option>
+            </select>
+          </div>
+
+          <div id="table-stats-strip" class="pl-subpanel px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-mono" style="color: var(--pl-text-muted);"></div>
+
+          <div class="pl-table-frame w-full">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead id="all-models-thead"></thead>
+              <tbody id="catalog-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: KV & ATTENTION COMPARE -->
+      <section id="tab-kv-compare" class="hidden space-y-4">
+        <div class="pl-panel p-4 space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <h2 class="text-xs font-semibold">Attention &amp; KV / State Cache Architecture Comparison</h2>
+              <p id="kv-compare-subtitle" class="text-xs mt-0.5" style="color: var(--pl-text-muted);">-</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 self-start">
+              <label class="inline-flex items-center gap-1.5 text-xs" style="color: var(--pl-text-muted);">
+                State Ckpt:
+                <select id="kv-cmp-state-ckpt" class="pl-input text-xs font-mono px-2 py-1">
+                  <option value="0">OFF (1 state)</option>
+                  <option value="256">Every 256 tok</option>
+                  <option value="512">Every 512 tok</option>
+                  <option value="1024">Every 1K tok</option>
+                  <option value="2048">Every 2K tok</option>
+                  <option value="4096">Every 4K tok</option>
+                  <option value="16384">Every 16K tok</option>
+                </select>
+              </label>
+              <button type="button" data-goto-calc class="pl-btn-ghost text-xs font-medium px-3 py-1.5 rounded-lg">
+                Calculator 설정 변경하기 →
+              </button>
+            </div>
+          </div>
+          <div id="kv-style-bars" class="space-y-2.5 pt-2"></div>
+        </div>
+
+        <div class="pl-panel p-4 space-y-3">
+          <div>
+            <h2 class="text-xs font-semibold">KV + State Cache Growth Across Context Length (2K → 256K)</h2>
+            <p class="text-xs mt-0.5" style="color: var(--pl-text-muted);">
+              동일한 Layer/Head/Batch 조건에서 Hybrid SSM(No Ckpt)의 평탄함과 State Checkpoint 주기 활성화 시 계단·선형 증가폭을 함께 비교합니다.
+            </p>
+          </div>
+          <div class="w-full overflow-x-auto">
+            <div id="kv-multi-curve-wrap" class="min-w-[480px]"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- CSS Tokens Modal -->
+      <div id="tokens-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4" style="background-color: rgba(0, 0, 0, 0.55); backdrop-filter: blur(4px);">
+        <div class="pl-panel w-full max-w-2xl p-5 space-y-3 max-h-[85vh] flex flex-col">
+          <div class="flex items-center justify-between gap-2 pb-2 border-b" style="border-color: var(--pl-border-sub);">
+            <div>
+              <h3 class="text-sm font-semibold">Precision Lab · Black / White CSS Tokens</h3>
+              <p class="text-xs" style="color: var(--pl-text-muted);">사내 GitHub Pages `styles.css`에 포함된 Black/White 전환 토큰입니다.</p>
+            </div>
+            <button id="close-tokens-btn" type="button" class="pl-btn-ghost text-xs px-2.5 py-1 rounded-lg">닫기</button>
+          </div>
+          <pre id="modal-css-code" class="pl-subpanel text-xs font-mono p-3 overflow-auto leading-relaxed flex-1" style="color: var(--pl-text-main);"></pre>
+          <div class="flex items-center justify-between gap-2 pt-1">
+            <span id="copy-status" class="text-xs" style="color: var(--pl-text-muted);"></span>
+            <button id="copy-css-btn" type="button" class="pl-btn-primary text-xs font-medium px-3 py-1.5 rounded-lg">CSS 복사하기</button>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const GIB = 1024 ** 3;
+
+      const MODELS = [
+        { id: "qwen3.8-27b", name: "Qwen3.8-27B", org: "Alibaba", release: "2026-08", arch: "Dense", totalParamsB: 27, activeParamsB: 27, nativeKv: "GQA", layers: 64, hidden: 5120, nq: 40, nkv: 8, dh: 128, maxCtx: 131072, note: "Dense 27B · 5:1 GQA ratio" },
+        { id: "qwen3.8-moe-235b", name: "Qwen3.8-MoE-235B-A22B", org: "Alibaba", release: "2026-08", arch: "MoE", totalParamsB: 235, activeParamsB: 22, nativeKv: "GQA", layers: 94, hidden: 4096, nq: 64, nkv: 4, dh: 128, maxCtx: 262144, note: "MoE 235B total / 22B active · 16:1 GQA" },
+        { id: "qwen3.8-next-80b", name: "Qwen3.8-Next-80B-A3B", org: "Alibaba", release: "2026-09", arch: "Hybrid SSM", totalParamsB: 80, activeParamsB: 3, nativeKv: "Hybrid SSM", layers: 48, ssmLayers: 36, attnLayers: 12, hidden: 2048, nq: 16, nkv: 2, dh: 256, dssm: 4096, dstate: 128, maxCtx: 262144, note: "36 Gated DeltaNet (Stateful) + 12 GQA layers" },
+        { id: "deepseek-v4", name: "DeepSeek-V4", org: "DeepSeek", release: "2026-09", arch: "MoE", totalParamsB: 685, activeParamsB: 37, nativeKv: "MLA", layers: 61, hidden: 7168, nq: 128, nkv: 128, dh: 128, dc: 512, drope: 64, maxCtx: 262144, note: "Multi-Head Latent Attention (dc=512, drope=64)" },
+        { id: "llama-4-scout", name: "Llama-4-Scout-17B-16E", org: "Meta", release: "2026-06", arch: "MoE", totalParamsB: 109, activeParamsB: 17, nativeKv: "Hybrid SWA", layers: 48, localLayers: 36, globalLayers: 12, windowSize: 8192, hidden: 5120, nq: 40, nkv: 8, dh: 128, maxCtx: 1048576, note: "36 Local SWA (W=8K) + 12 Global iRoPE layers" },
+        { id: "gemma-4-26b-a4b", name: "Gemma-4-26B-A4B", org: "Google", release: "2026-07", arch: "MoE", totalParamsB: 26, activeParamsB: 4, nativeKv: "Hybrid SWA", layers: 46, localLayers: 38, globalLayers: 8, windowSize: 4096, hidden: 4096, nq: 32, nkv: 8, dh: 128, maxCtx: 262144, note: "38 Local SWA (W=4K) + 8 Global layers · 4B active" },
+        { id: "mistral-large-4", name: "Mistral-Large-4-123B", org: "Mistral", release: "2026-08", arch: "Dense", totalParamsB: 123, activeParamsB: 123, nativeKv: "GQA", layers: 88, hidden: 12288, nq: 96, nkv: 8, dh: 128, maxCtx: 262144, note: "Dense 123B flagship · 12:1 GQA" },
+        { id: "mistral-small-4", name: "Mistral-Small-4-24B", org: "Mistral", release: "2026-09", arch: "Dense", totalParamsB: 24, activeParamsB: 24, nativeKv: "Hybrid SWA", layers: 40, localLayers: 30, globalLayers: 10, windowSize: 4096, hidden: 5120, nq: 32, nkv: 8, dh: 128, maxCtx: 131072, note: "30 Local SWA (W=4K) + 10 Global GQA layers" },
+        { id: "kimi-k3", name: "Kimi-K3-1T-A32B", org: "Moonshot", release: "2026-07", arch: "MoE", totalParamsB: 1000, activeParamsB: 32, nativeKv: "MLA", layers: 64, hidden: 7168, nq: 128, nkv: 128, dh: 128, dc: 512, drope: 64, maxCtx: 1048576, note: "1T total / 32B active · MLA 1M context" },
+        { id: "glm-5.3-flash", name: "GLM-5.3-Flash", org: "Z.ai", release: "2026-08", arch: "MoE", totalParamsB: 120, activeParamsB: 12, nativeKv: "MLA", layers: 48, hidden: 5120, nq: 64, nkv: 64, dh: 128, dc: 384, drope: 64, maxCtx: 262144, note: "Fast MoE 120B/12B · Compressed MLA (dc=384)" },
+        { id: "nemotron-3-ultra", name: "Nemotron-3-Ultra-253B", org: "NVIDIA", release: "2026-06", arch: "Hybrid SSM", totalParamsB: 253, activeParamsB: 98, nativeKv: "Hybrid SSM", layers: 120, ssmLayers: 96, attnLayers: 24, hidden: 8192, nq: 64, nkv: 8, dh: 128, dssm: 8192, dstate: 128, maxCtx: 262144, note: "96 Mamba-2 SSM layers (constant state) + 24 GQA" }
+      ];
+
+      const KV_STYLES = [
+        { id: "Native", label: "Native (Model)" },
+        { id: "MHA", label: "MHA" },
+        { id: "GQA", label: "GQA" },
+        { id: "MQA", label: "MQA" },
+        { id: "MLA", label: "MLA" },
+        { id: "Hybrid SWA", label: "Hybrid SWA" },
+        { id: "Hybrid SSM", label: "Hybrid SSM" }
+      ];
+
+      const PHASES = [
+        { id: "Prefill", label: "Inference: Prefill" },
+        { id: "Decode", label: "Inference: Decode" },
+        { id: "TrainCkpt", label: "Train (Ckpt ON)" },
+        { id: "TrainFull", label: "Train (Full)" }
+      ];
+
+      const PRECISION_CSS_SNIPPET = `html[data-theme="dark"] {
+  --bg-page: #09090b; --bg-card: #111216; --bg-sub: #181a20; --bg-hover: #20232b;
+  --border-main: #272932; --border-sub: #1e2028;
+  --text-main: #fafafa; --text-muted: #a1a1aa; --text-subtle: #71717a;
+  --btn-primary-bg: #fafafa; --btn-primary-fg: #09090b;
+  --series-weight: #60a5fa; --series-kv: #34d399; --series-act: #fbbf24; --series-4: #c084fc;
+  --status-ok: #34d399; --status-warn: #fbbf24; --status-err: #f87171;
+}
+
+html[data-theme="light"] {
+  --bg-page: #f8f9fa; --bg-card: #ffffff; --bg-sub: #f4f4f5; --bg-hover: #eceef2;
+  --border-main: #e4e4e7; --border-sub: #edeff2;
+  --text-main: #09090b; --text-muted: #52525b; --text-subtle: #71717a;
+  --btn-primary-bg: #09090b; --btn-primary-fg: #ffffff;
+  --series-weight: #2563eb; --series-kv: #059669; --series-act: #d97706; --series-4: #7c3aed;
+  --status-ok: #059669; --status-warn: #d97706; --status-err: #dc2626;
+}`;
+
+      const state = {
+        theme: "dark",
+        tab: "calculator",
+        orgFilter: "All",
+        modelSearch: "",
+        modelId: "nemotron-3-ultra",
+        seqLen: 32768,
+        batchSize: 16,
+        weightBpp: 2,
+        kvBpp: 1,
+        kvOverride: "Native",
+        stateCkptEnabled: true,
+        stateCkptInterval: 1024,
+        stateBpp: 2,
+        phase: "Prefill",
+        flashAttn: true,
+        gpuVal: "80",
+        gpuVram: 80,
+        gpuName: "H100 SXM",
+        tp: 8,
+        chartAxis: "seq",
+        tableSearch: "",
+        tableOrg: "All",
+        tableKv: "All",
+        tableArch: "All",
+        tableFit: "All",
+        sortKey: "totalGiB",
+        sortDir: "asc",
+        checkedModels: ["qwen3.8-next-80b", "deepseek-v4", "llama-4-scout", "nemotron-3-ultra"]
+      };
+
+      function getModel() {
+        return MODELS.find((m) => m.id === state.modelId) || MODELS[0];
+      }
+
+      function resolveKvStyle(model, override) {
+        return override === "Native" ? model.nativeKv : override;
+      }
+
+      function calcKVBreakdown(model, style, B, S, kvBpp, stateOpts) {
+        const L = model.layers, nq = model.nq;
+        const nkv = model.nkv && model.nkv < nq ? model.nkv : Math.max(1, Math.round(nq / 8));
+        const dh = model.dh;
+
+        if (style === "Hybrid SSM") {
+          const lSsm = model.ssmLayers || Math.round(L * 0.8);
+          const lAttn = model.attnLayers || (L - lSsm);
+          const dssm = model.dssm || model.hidden;
+          const dstate = model.dstate || 128;
+          const sOpts = stateOpts || {};
+          const ckptEnabled = Boolean(sOpts.stateCkptEnabled);
+          const interval = Number(sOpts.stateCkptInterval) || 1024;
+          const stateBpp = Number(sOpts.stateBpp) || 2;
+          const stateSlots = ckptEnabled && interval > 0 ? 1 + Math.floor(S / interval) : 1;
+          const ckptSlots = Math.max(0, stateSlots - 1);
+          const singleStateBytes = lSsm * B * (dssm * dstate + dssm * 3) * stateBpp;
+          const liveStateBytes = singleStateBytes;
+          const ckptStateBytes = singleStateBytes * ckptSlots;
+          const stateBytes = liveStateBytes + ckptStateBytes;
+          const attnKvBytes = 2 * lAttn * B * S * (nkv * dh) * kvBpp;
+          return { attnKvBytes, liveStateBytes, ckptStateBytes, stateBytes, stateSlots, totalCacheBytes: attnKvBytes + stateBytes };
+        }
+
+        let attnKvBytes = 0;
+        if (style === "MHA") attnKvBytes = 2 * L * B * S * (nq * dh) * kvBpp;
+        else if (style === "GQA") attnKvBytes = 2 * L * B * S * (nkv * dh) * kvBpp;
+        else if (style === "MQA") attnKvBytes = 2 * L * B * S * dh * kvBpp;
+        else if (style === "MLA") attnKvBytes = L * B * S * ((model.dc || 512) + (model.drope || 64)) * kvBpp;
+        else if (style === "Hybrid SWA") {
+          const lLocal = model.localLayers || Math.round(L * 0.75);
+          const lGlobal = model.globalLayers || (L - lLocal);
+          const W = model.windowSize || 4096;
+          attnKvBytes = 2 * B * (lGlobal * S + lLocal * Math.min(S, W)) * (nkv * dh) * kvBpp;
+        } else {
+          attnKvBytes = 2 * L * B * S * (nkv * dh) * kvBpp;
+        }
+        return { attnKvBytes, liveStateBytes: 0, ckptStateBytes: 0, stateBytes: 0, stateSlots: 0, totalCacheBytes: attnKvBytes };
+      }
+
+      function calcKVBytes(model, style, B, S, kvBpp, stateOpts) {
+        return calcKVBreakdown(model, style, B, S, kvBpp, stateOpts).totalCacheBytes;
+      }
+
+      function calcActivationBytes(model, style, B, S, phase, flashAttn) {
+        const L = model.layers, h = model.hidden, nq = model.nq, dh = model.dh;
+        const actBpp = 2, dffn = Math.round(h * 2.75);
+        const effS = style === "Hybrid SWA" ? Math.min(S, model.windowSize || 4096) : S;
+        if (phase === "Decode") return B * (12 * h + 2 * dffn) * actBpp + B * nq * S * 0.125 * actBpp;
+        if (phase === "Prefill") return B * S * (6 * h + 2 * dffn) * actBpp + (flashAttn ? B * S * nq * dh * 2 * actBpp : B * nq * S * effS * actBpp);
+        if (phase === "TrainCkpt") return L * B * S * h * 2 * actBpp + B * S * (10 * h + 2 * dffn) * actBpp;
+        return L * B * S * (10 * h + 2 * dffn) * actBpp + (flashAttn ? 0 : L * B * nq * S * effS * actBpp);
+      }
+
+      function calculateFor(model, opts) {
+        const style = resolveKvStyle(model, opts.kvOverride);
+        const weightBytes = model.totalParamsB * 1e9 * opts.weightBpp;
+        const kvBreak = calcKVBreakdown(model, style, opts.batchSize, opts.seqLen, opts.kvBpp, opts);
+        const mhaBytes = calcKVBytes(model, "MHA", opts.batchSize, opts.seqLen, opts.kvBpp, opts);
+        const actBytes = calcActivationBytes(model, style, opts.batchSize, opts.seqLen, opts.phase, opts.flashAttn);
+        const totalBytes = weightBytes + kvBreak.totalCacheBytes + actBytes;
+        return {
+          style,
+          weightGiB: weightBytes / GIB,
+          attnKvGiB: kvBreak.attnKvBytes / GIB,
+          liveStateGiB: kvBreak.liveStateBytes / GIB,
+          ckptStateGiB: kvBreak.ckptStateBytes / GIB,
+          stateGiB: kvBreak.stateBytes / GIB,
+          stateSlots: kvBreak.stateSlots,
+          kvGiB: kvBreak.totalCacheBytes / GIB,
+          mhaGiB: mhaBytes / GIB,
+          actGiB: actBytes / GIB,
+          totalGiB: totalBytes / GIB
+        };
+      }
+
+      function calcMaxBatch(model, opts, clusterVram) {
+        const style = resolveKvStyle(model, opts.kvOverride);
+        const weightGiB = (model.totalParamsB * 1e9 * opts.weightBpp) / GIB;
+        const remaining = clusterVram - weightGiB;
+        if (remaining <= 0) return 0;
+        const kvPerReq = calcKVBytes(model, style, 1, opts.seqLen, opts.kvBpp, opts) / GIB;
+        const actPerReq = calcActivationBytes(model, style, 1, opts.seqLen, opts.phase, opts.flashAttn) / GIB;
+        const marginal = kvPerReq + actPerReq;
+        return marginal <= 0 ? 9999 : Math.floor(remaining / marginal);
+      }
+
+      function fmtGiB(val) {
+        if (val >= 1000) return val.toFixed(0) + " GiB";
+        if (val >= 100) return val.toFixed(1) + " GiB";
+        return val.toFixed(2) + " GiB";
+      }
+
+      function fmtTok(n) {
+        if (n >= 1048576) return (n / 1048576).toFixed(n % 1048576 === 0 ? 0 : 1) + "M";
+        if (n >= 1024) return (n / 1024).toFixed(n % 1024 === 0 ? 0 : 1) + "K";
+        return String(n);
+      }
+
+      function getStatePolicyLabel() {
+        if (!state.stateCkptEnabled) return "OFF (1 live state)";
+        return `Every ${fmtTok(state.stateCkptInterval)} tok (${state.stateBpp === 4 ? "FP32" : "BF16"})`;
+      }
+
+      function getKvSpecLabel(model) {
+        if (model.nativeKv === "MLA") return `dc=${model.dc || 512}, drope=${model.drope || 64}`;
+        if (model.nativeKv === "Hybrid SWA") return `W=${fmtTok(model.windowSize || 4096)} (${model.localLayers || 0}L/${model.globalLayers || 0}G)`;
+        if (model.nativeKv === "Hybrid SSM") return `${model.ssmLayers || 0} SSM + ${model.attnLayers || 0} GQA`;
+        return `${model.nkv} KV / ${model.nq} Q`;
+      }
+
+      function getFormulaSummary(model, res) {
+        const nkv = model.nkv && model.nkv < model.nq ? model.nkv : Math.max(1, Math.round(model.nq / 8));
+        const lSsm = model.ssmLayers || Math.round(model.layers * 0.8);
+        const lAttn = model.attnLayers || (model.layers - lSsm);
+        const interval = Number(state.stateCkptInterval) || 1024;
+        const ckpts = Math.max(0, res.stateSlots - 1);
+        const ssmSlotExpr = state.stateCkptEnabled
+          ? `(1 + ⌊${fmtTok(state.seqLen)}/${fmtTok(interval)}⌋ = ${res.stateSlots})`
+          : `1 (Ckpt OFF)`;
+
+        const kvFormulaMap = {
+          MHA: `2 × L(${model.layers}) × B(${state.batchSize}) × S(${fmtTok(state.seqLen)}) × n_q(${model.nq}) × d_h(${model.dh}) × ${state.kvBpp}B`,
+          GQA: `2 × L(${model.layers}) × B(${state.batchSize}) × S(${fmtTok(state.seqLen)}) × n_kv(${nkv}) × d_h(${model.dh}) × ${state.kvBpp}B`,
+          MQA: `2 × L(${model.layers}) × B(${state.batchSize}) × S(${fmtTok(state.seqLen)}) × 1 × d_h(${model.dh}) × ${state.kvBpp}B`,
+          MLA: `L(${model.layers}) × B(${state.batchSize}) × S(${fmtTok(state.seqLen)}) × (d_c(${model.dc || 512}) + d_rope(${model.drope || 64})) × ${state.kvBpp}B`,
+          "Hybrid SWA": `2 × B × [L_glob(${model.globalLayers || Math.round(model.layers * 0.25)})×S + L_loc(${model.localLayers || Math.round(model.layers * 0.75)})×min(S, ${model.windowSize || 4096})] × n_kv×d_h × ${state.kvBpp}B`,
+          "Hybrid SSM": `Attn: 2×L_attn(${lAttn})×B×S×n_kv×d_h×${state.kvBpp}B + State: L_ssm(${lSsm})×B×${ssmSlotExpr}×(d_ssm·d_state+3d_ssm)×${state.stateBpp}B [${ckpts} ckpts]`
+        };
+        const actDesc = {
+          Prefill: `B × S × (6h + 2d_ffn) × 2B + ${state.flashAttn ? "O(S) FlashAttn tile" : "O(S²) Attn matrix"}`,
+          Decode: `B × (12h + 2d_ffn) × 2B (1-token step buffers)`,
+          TrainCkpt: `L × B × S × h × 4B (ckpt boundaries) + 1-layer recompute`,
+          TrainFull: `L × B × S × (10h + 2d_ffn) × 2B ${state.flashAttn ? "(FlashAttn)" : "+ O(L·B·n_q·S²)"}`
+        };
+        return { weight: `${model.totalParamsB}B params × ${state.weightBpp}B = ${fmtGiB(res.weightGiB)}`, kv: kvFormulaMap[res.style] || "", act: actDesc[state.phase] || "" };
+      }
+
+      function renderModelSelector() {
+        const orgs = ["All", ...Array.from(new Set(MODELS.map((m) => m.org)))];
+        const chipsEl = document.getElementById("org-chips");
+        chipsEl.innerHTML = orgs
+          .map((org) => `<button type="button" data-org="${org}" class="text-xs px-2.5 py-0.5 rounded-full transition-colors ${state.orgFilter === org ? "pl-btn-primary font-medium" : "pl-btn-ghost"}">${org}</button>`)
+          .join("");
+        chipsEl.querySelectorAll("button").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.orgFilter = btn.dataset.org;
+            renderModelSelector();
+            renderAll();
+          });
+        });
+
+        document.getElementById("table-org-filter").innerHTML = orgs
+          .map((org) => `<option value="${org}" ${state.tableOrg === org ? "selected" : ""}>${org === "All" ? "All Orgs" : org}</option>`)
+          .join("");
+
+        const q = state.modelSearch.trim().toLowerCase();
+        const filtered = MODELS.filter((m) => (state.orgFilter === "All" || m.org === state.orgFilter) && (!q || m.name.toLowerCase().includes(q) || m.org.toLowerCase().includes(q) || m.nativeKv.toLowerCase().includes(q)));
+        document.getElementById("model-count-badge").textContent = `${filtered.length} / ${MODELS.length}`;
+        const selectEl = document.getElementById("model-select");
+        if (filtered.length === 0) {
+          selectEl.innerHTML = `<option value="">검색 결과 없음</option>`;
+        } else {
+          if (!filtered.some((m) => m.id === state.modelId)) state.modelId = filtered[0].id;
+          selectEl.innerHTML = filtered.map((m) => `<option value="${m.id}" ${m.id === state.modelId ? "selected" : ""}>[${m.org}] ${m.name} (${m.nativeKv})</option>`).join("");
+        }
+      }
+
+      function renderPresetsAndButtons() {
+        const seqPresets = [2048, 8192, 32768, 131072, 524288, 1048576];
+        const seqEl = document.getElementById("seq-presets");
+        seqEl.innerHTML = seqPresets.map((val) => `<button type="button" data-seq="${val}" class="text-xs font-mono px-2 py-0.5 rounded-full ${state.seqLen === val ? "pl-btn-primary font-medium" : "pl-btn-ghost"}">${fmtTok(val)}</button>`).join("");
+        seqEl.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { state.seqLen = Number(b.dataset.seq); renderAll(); }));
+
+        const batchPresets = [1, 4, 16, 64, 128, 256];
+        const batchEl = document.getElementById("batch-presets");
+        batchEl.innerHTML = batchPresets.map((val) => `<button type="button" data-batch="${val}" class="text-xs font-mono px-2 py-0.5 rounded-full ${state.batchSize === val ? "pl-btn-primary font-medium" : "pl-btn-ghost"}">${val}</button>`).join("");
+        batchEl.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { state.batchSize = Number(b.dataset.batch); renderAll(); }));
+
+        const kvWrap = document.getElementById("kv-style-buttons");
+        kvWrap.innerHTML = KV_STYLES.map((st) => `<button type="button" data-kv="${st.id}" class="text-xs px-2 py-1 rounded-lg truncate ${state.kvOverride === st.id ? "pl-btn-primary font-medium" : "pl-btn-ghost"}">${st.label}</button>`).join("");
+        kvWrap.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { state.kvOverride = b.dataset.kv; renderAll(); }));
+
+        const phWrap = document.getElementById("phase-buttons");
+        phWrap.innerHTML = PHASES.map((ph) => `<button type="button" data-phase="${ph.id}" class="text-xs px-2 py-1 rounded-lg truncate ${state.phase === ph.id ? "pl-btn-primary font-medium" : "pl-btn-ghost"}">${ph.label}</button>`).join("");
+        phWrap.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { state.phase = b.dataset.phase; renderAll(); }));
+      }
+
+      function syncInputs() {
+        document.getElementById("seq-input").value = state.seqLen;
+        document.getElementById("seq-slider").value = Math.log2(Math.max(512, state.seqLen)).toFixed(2);
+        document.getElementById("batch-input").value = state.batchSize;
+        document.getElementById("batch-slider").value = state.batchSize;
+        document.getElementById("weight-dtype").value = String(state.weightBpp);
+        document.getElementById("kv-dtype").value = String(state.kvBpp);
+        document.getElementById("state-ckpt-toggle").checked = state.stateCkptEnabled;
+        document.getElementById("state-ckpt-interval").value = String(state.stateCkptInterval);
+        document.getElementById("state-ckpt-interval").disabled = !state.stateCkptEnabled;
+        document.getElementById("state-ckpt-bpp").value = String(state.stateBpp);
+        document.getElementById("flash-attn-toggle").checked = state.flashAttn;
+        document.getElementById("gpu-select").value = state.gpuVal;
+        document.getElementById("tp-select").value = String(state.tp);
+
+        const tblSeq = document.getElementById("tbl-seq-select");
+        if (![...tblSeq.options].some((o) => Number(o.value) === state.seqLen)) {
+          const customOpt = tblSeq.querySelector('option[data-custom="1"]') || document.createElement("option");
+          customOpt.value = String(state.seqLen);
+          customOpt.textContent = `${fmtTok(state.seqLen)} (${state.seqLen.toLocaleString()})`;
+          customOpt.dataset.custom = "1";
+          if (!customOpt.parentNode) tblSeq.appendChild(customOpt);
+        }
+        tblSeq.value = String(state.seqLen);
+        document.getElementById("tbl-batch-input").value = state.batchSize;
+        document.getElementById("tbl-weight-dtype").value = String(state.weightBpp);
+        document.getElementById("tbl-kv-dtype").value = String(state.kvBpp);
+        const ckptVal = state.stateCkptEnabled ? String(state.stateCkptInterval) : "0";
+        document.getElementById("tbl-state-ckpt").value = ckptVal;
+        document.getElementById("kv-cmp-state-ckpt").value = ckptVal;
+        document.getElementById("tbl-phase-select").value = state.phase;
+        document.getElementById("tbl-gpu-select").value = state.gpuVal;
+        document.getElementById("tbl-tp-select").value = String(state.tp);
+
+        document.querySelectorAll(".axis-btn").forEach((btn) => {
+          const active = btn.dataset.axis === state.chartAxis;
+          btn.style.background = active ? "var(--pl-btn-primary-bg)" : "transparent";
+          btn.style.color = active ? "var(--pl-btn-primary-fg)" : "var(--pl-text-muted)";
+        });
+        document.querySelectorAll(".theme-btn").forEach((btn) => {
+          const active = btn.dataset.themeBtn === state.theme;
+          btn.style.background = active ? "var(--pl-btn-primary-bg)" : "transparent";
+          btn.style.color = active ? "var(--pl-btn-primary-fg)" : "var(--pl-text-muted)";
+        });
+        document.querySelectorAll(".tab-btn").forEach((btn) => {
+          const active = btn.dataset.tabBtn === state.tab;
+          btn.style.background = active ? "var(--pl-btn-primary-bg)" : "transparent";
+          btn.style.color = active ? "var(--pl-btn-primary-fg)" : "var(--pl-text-muted)";
+        });
+
+        document.getElementById("app").setAttribute("data-theme", state.theme);
+        document.getElementById("theme-status-label").textContent =
+          state.theme === "dark" ? "Theme: Black (Dark) · Precision Lab" : "Theme: White (Light) · Precision Lab";
+      }
+
+      function renderCalculator() {
+        const model = getModel();
+        const res = calculateFor(model, state);
+        const clusterVram = state.gpuVram * state.tp;
+        const perGpuGiB = res.totalGiB / state.tp;
+        const isOverMaxCtx = state.seqLen > model.maxCtx;
+        const isStateful = res.style === "Hybrid SSM";
+
+        document.getElementById("model-spec-banner").innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-1">
+            <span class="font-semibold">${model.org} · ${model.release}</span>
+            <span class="font-mono px-2 py-0.5 rounded-full text-xs" style="background: color-mix(in srgb, ${isStateful ? "var(--pl-series-4)" : "var(--pl-series-kv)"} 16%, transparent); color: ${isStateful ? "var(--pl-series-4)" : "var(--pl-series-kv)"};">${model.nativeKv}</span>
+          </div>
+          <div class="grid grid-cols-2 gap-x-2 gap-y-1 text-xs font-mono" style="color: var(--pl-text-muted);">
+            <span>Arch: <strong style="color: var(--pl-text-main);">${model.arch}</strong></span>
+            <span>Params: <strong style="color: var(--pl-text-main);">${model.totalParamsB}B / ${model.activeParamsB}B</strong></span>
+            <span>Layers: <strong style="color: var(--pl-text-main);">${model.layers}</strong></span>
+            <span>Hidden: <strong style="color: var(--pl-text-main);">${model.hidden}</strong></span>
+            <span>Heads: <strong style="color: var(--pl-text-main);">${model.nq}Q / ${model.nkv}KV</strong></span>
+            <span>Max Ctx: <strong style="color: ${isOverMaxCtx ? "var(--pl-status-warn)" : "var(--pl-text-main)"};">${fmtTok(model.maxCtx)}</strong></span>
+          </div>
+          <div class="text-xs" style="color: var(--pl-text-muted);">${model.note}${isOverMaxCtx ? ` · <span style="color: var(--pl-status-warn);">SeqLen이 MaxCtx 초과</span>` : ""}</div>
+        `;
+
+        document.getElementById("active-kv-label").textContent = state.kvOverride === "Native" ? `Native (${res.style})` : `${res.style} (Override)`;
+
+        const ckptBox = document.getElementById("state-ckpt-box");
+        const ckptBadge = document.getElementById("state-ckpt-badge");
+        const ckptSummary = document.getElementById("state-ckpt-summary");
+        ckptBox.classList.toggle("is-active", isStateful);
+        ckptBox.classList.toggle("is-inactive", !isStateful);
+
+        if (isStateful) {
+          const ckpts = Math.max(0, res.stateSlots - 1);
+          ckptBadge.style.color = "var(--pl-series-4)";
+          ckptBadge.textContent = `Active · ${res.stateSlots} states/req`;
+          ckptSummary.innerHTML = state.stateCkptEnabled
+            ? `1 live + <strong style="color: var(--pl-text-main);">${ckpts} ckpts</strong> = ${res.stateSlots} states/req (State ${fmtGiB(res.stateGiB)})`
+            : `OFF · 1 live state only (${fmtGiB(res.stateGiB)}) · No rollback`;
+        } else {
+          ckptBadge.style.color = "var(--pl-text-muted)";
+          ckptBadge.textContent = "Non-Stateful";
+          ckptSummary.textContent = "Hybrid SSM 선택 시 State + Checkpoint 메모리 반영";
+        }
+
+        const ratio = res.totalGiB / clusterVram;
+        const fitBadge = document.getElementById("fit-badge");
+        if (ratio <= 0.85) {
+          fitBadge.textContent = `Fits (${(ratio * 100).toFixed(0)}%)`;
+          fitBadge.style.background = "color-mix(in srgb, var(--pl-status-ok) 18%, transparent)";
+          fitBadge.style.color = "var(--pl-status-ok)";
+        } else if (ratio <= 1.0) {
+          fitBadge.textContent = `Tight (${(ratio * 100).toFixed(0)}%)`;
+          fitBadge.style.background = "color-mix(in srgb, var(--pl-status-warn) 18%, transparent)";
+          fitBadge.style.color = "var(--pl-status-warn)";
+        } else {
+          fitBadge.textContent = `OOM (${(ratio * 100).toFixed(0)}%)`;
+          fitBadge.style.background = "color-mix(in srgb, var(--pl-status-err) 18%, transparent)";
+          fitBadge.style.color = "var(--pl-status-err)";
+        }
+
+        document.getElementById("kpi-total").textContent = fmtGiB(res.totalGiB);
+        document.getElementById("kpi-per-gpu").textContent = `${fmtGiB(perGpuGiB)} / GPU (TP=${state.tp})`;
+
+        const wPct = (res.weightGiB / res.totalGiB) * 100;
+        const kvPct = (res.kvGiB / res.totalGiB) * 100;
+        const attnPct = (res.attnKvGiB / res.totalGiB) * 100;
+        const statePct = (res.stateGiB / res.totalGiB) * 100;
+        const aPct = (res.actGiB / res.totalGiB) * 100;
+
+        document.getElementById("kpi-weight").textContent = fmtGiB(res.weightGiB);
+        document.getElementById("kpi-weight-pct").textContent = `${wPct.toFixed(1)}%`;
+        document.getElementById("kpi-weight-note").textContent = model.arch === "MoE" ? `All ${model.totalParamsB}B experts loaded` : `${model.totalParamsB}B dense weights`;
+
+        document.getElementById("kpi-kv-title").textContent = res.stateGiB > 0 ? "KV + State Cache" : "KV Cache";
+        document.getElementById("kpi-kv").textContent = fmtGiB(res.kvGiB);
+        document.getElementById("kpi-kv-pct").textContent = `${kvPct.toFixed(1)}%`;
+        const kvSavingPct = res.mhaGiB > 0 ? (1 - res.kvGiB / res.mhaGiB) * 100 : 0;
+        if (res.stateGiB > 0) {
+          document.getElementById("kpi-kv-saving").innerHTML = `<span style="color: var(--pl-series-kv);">KV ${fmtGiB(res.attnKvGiB)}</span> + <span style="color: var(--pl-series-4);">State ${fmtGiB(res.stateGiB)} (${res.stateSlots}×)</span>`;
+        } else {
+          document.getElementById("kpi-kv-saving").textContent = res.style === "MHA" ? `Baseline MHA (${fmtGiB(res.mhaGiB)})` : `${kvSavingPct >= 0 ? "-" + kvSavingPct.toFixed(1) : "+" + Math.abs(kvSavingPct).toFixed(1)}% vs MHA (${fmtGiB(res.mhaGiB)})`;
+        }
+
+        document.getElementById("kpi-act").textContent = fmtGiB(res.actGiB);
+        document.getElementById("kpi-act-pct").textContent = `${aPct.toFixed(1)}%`;
+        document.getElementById("kpi-act-note").textContent = `${state.phase} · ${state.flashAttn ? "FlashAttn ON" : "Standard Attn"}`;
+
+        const maxScale = Math.max(clusterVram, res.totalGiB);
+        const wBarPct = (res.weightGiB / maxScale) * 100;
+        const kvBarPct = (res.attnKvGiB / maxScale) * 100;
+        const stBarPct = (res.stateGiB / maxScale) * 100;
+        const aBarPct = (res.actGiB / maxScale) * 100;
+
+        const barW = document.getElementById("bar-weight");
+        const barK = document.getElementById("bar-kv");
+        const barS = document.getElementById("bar-state");
+        const barA = document.getElementById("bar-act");
+        barW.style.width = `${wBarPct}%`;
+        barW.textContent = wBarPct > 11 ? `${wPct.toFixed(0)}%` : "";
+        barK.style.width = `${kvBarPct}%`;
+        barK.textContent = kvBarPct > 10 ? `${attnPct.toFixed(0)}%` : "";
+        barS.style.width = `${stBarPct}%`;
+        barS.textContent = stBarPct > 10 ? `${statePct.toFixed(0)}%` : "";
+        barA.style.width = `${aBarPct}%`;
+        barA.textContent = aBarPct > 10 ? `${aPct.toFixed(0)}%` : "";
+
+        document.getElementById("legend-state").style.opacity = res.stateGiB > 0 ? "1" : "0.45";
+
+        const minGpusNeeded = Math.ceil(res.totalGiB / state.gpuVram);
+        document.getElementById("vram-fit-summary").textContent = ratio <= 1
+          ? `${state.tp}× ${state.gpuName} (${clusterVram} GiB) 내 적재 가능 · 여유 VRAM ${fmtGiB(clusterVram - res.totalGiB)}`
+          : `클러스터 한계(${clusterVram} GiB) 초과 · 최소 ${minGpusNeeded}× ${state.gpuName} 필요 (+${fmtGiB(res.totalGiB - clusterVram)} 부족)`;
+
+        document.getElementById("bar-scale-labels").innerHTML = `
+          <span>0 GiB</span>
+          <span>Used: ${fmtGiB(res.totalGiB)}</span>
+          <span>Limit: ${clusterVram} GiB (${state.tp}× ${state.gpuVram}GB)</span>
+        `;
+
+        renderScalingChart(model, clusterVram, res);
+
+        const formulas = getFormulaSummary(model, res);
+        document.getElementById("formula-breakdown").innerHTML = `
+          <div class="pl-subpanel p-2.5 space-y-1">
+            <div class="font-semibold flex items-center gap-1.5"><span class="w-2 h-2 inline-block rounded-sm" style="background: var(--pl-series-weight);"></span>Weight Formula</div>
+            <div class="font-mono break-words" style="color: var(--pl-text-muted);">${formulas.weight}</div>
+          </div>
+          <div class="pl-subpanel p-2.5 space-y-1">
+            <div class="font-semibold flex items-center gap-1.5"><span class="w-2 h-2 inline-block rounded-sm" style="background: ${isStateful ? "var(--pl-series-4)" : "var(--pl-series-kv)"};"></span>${isStateful ? "KV + State Checkpoints" : `KV Cache (${res.style})`}</div>
+            <div class="font-mono break-words" style="color: var(--pl-text-muted);">${formulas.kv}</div>
+          </div>
+          <div class="pl-subpanel p-2.5 space-y-1">
+            <div class="font-semibold flex items-center gap-1.5"><span class="w-2 h-2 inline-block rounded-sm" style="background: var(--pl-series-act);"></span>Activation (${state.phase})</div>
+            <div class="font-mono break-words" style="color: var(--pl-text-muted);">${formulas.act}</div>
+          </div>
+        `;
+      }
+
+      function renderScalingChart(model, clusterVram, currentRes) {
+        const wrap = document.getElementById("scaling-chart-wrap");
+        const isSeq = state.chartAxis === "seq";
+        const points = isSeq ? [1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576] : [1, 2, 4, 8, 16, 32, 64, 128, 256];
+        const data = points.map((x) => ({ x, label: isSeq ? fmtTok(x) : String(x), ...calculateFor(model, { ...state, seqLen: isSeq ? x : state.seqLen, batchSize: isSeq ? state.batchSize : x }) }));
+        const hasState = currentRes.style === "Hybrid SSM";
+
+        const maxY = Math.max(clusterVram * 1.12, ...data.map((d) => d.totalGiB)) * 1.05;
+        const W = 680, H = 250, pad = { top: 18, right: 20, bottom: 34, left: 60 };
+        const plotW = W - pad.left - pad.right, plotH = H - pad.top - pad.bottom;
+        const xPos = (i) => pad.left + (i / (data.length - 1)) * plotW;
+        const yPos = (val) => pad.top + plotH - (val / maxY) * plotH;
+        const buildPath = (key) => data.map((d, i) => `${i === 0 ? "M" : "L"}${xPos(i).toFixed(1)},${yPos(d[key]).toFixed(1)}`).join(" ");
+
+        const currentVal = isSeq ? state.seqLen : state.batchSize;
+        let currentIdx = data.findIndex((d) => d.x >= currentVal);
+        if (currentIdx === -1) currentIdx = data.length - 1;
+        let markerX = xPos(currentIdx);
+        if (currentIdx > 0 && data[currentIdx].x !== currentVal) {
+          const prev = data[currentIdx - 1], next = data[currentIdx];
+          const frac = isSeq ? (Math.log2(currentVal) - Math.log2(prev.x)) / (Math.log2(next.x) - Math.log2(prev.x)) : (currentVal - prev.x) / (next.x - prev.x);
+          markerX = xPos(currentIdx - 1) + Math.max(0, Math.min(1, frac)) * (xPos(currentIdx) - xPos(currentIdx - 1));
+        }
+
+        const crossover = data.find((d) => d.kvGiB > d.weightGiB);
+        const maxFitPoint = [...data].reverse().find((d) => d.totalGiB <= clusterVram);
+        const insightEl = document.getElementById("scaling-insight");
+        if (isSeq) {
+          if (hasState) {
+            insightEl.textContent = state.stateCkptEnabled
+              ? `Checkpoint 주기(${fmtTok(state.stateCkptInterval)})마다 State 저장으로 긴 컨텍스트에서 보라색 State 선이 선형 증가 · 최대 수용 SeqLen ≈ ${maxFitPoint ? maxFitPoint.label : "< 1K"}`
+              : `Checkpoint OFF로 State 메모리 고정 · 최대 수용 SeqLen ≈ ${maxFitPoint ? maxFitPoint.label : "< 1K"}`;
+          } else {
+            insightEl.textContent = crossover
+              ? `KV Cache가 ${crossover.label}부터 Weight(${fmtGiB(data[0].weightGiB)})를 추월 · 최대 수용 SeqLen ≈ ${maxFitPoint ? maxFitPoint.label : "< 1K"}`
+              : `전 구간에서 Weight(${fmtGiB(data[0].weightGiB)}) 비중이 KV보다 큼 · 최대 수용 SeqLen ≈ ${maxFitPoint ? maxFitPoint.label : "< 1K"}`;
+          }
+        } else {
+          insightEl.textContent = `Batch Size 증가 시 Weight는 고정되고 KV/State/Activation이 선형 증가 · 최대 수용 Batch ≈ ${maxFitPoint ? maxFitPoint.label : "0 (OOM)"}`;
+        }
+
+        const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => maxY * t);
+        const limitY = yPos(clusterVram);
+
+        wrap.innerHTML = `
+          <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto block select-none">
+            ${yTicks.map((val) => {
+              const y = yPos(val);
+              return `<line x1="${pad.left}" y1="${y}" x2="${W - pad.right}" y2="${y}" stroke="var(--pl-border-sub)" stroke-width="1" />
+                <text x="${pad.left - 8}" y="${y + 4}" text-anchor="end" font-size="12" fill="var(--pl-text-muted)" class="font-mono">${Math.round(val)}G</text>`;
+            }).join("")}
+            <line x1="${pad.left}" y1="${limitY}" x2="${W - pad.right}" y2="${limitY}" stroke="var(--pl-status-err)" stroke-width="1.5" stroke-dasharray="5,4" />
+            <text x="${W - pad.right - 4}" y="${Math.max(pad.top + 12, limitY - 5)}" text-anchor="end" font-size="12" fill="var(--pl-status-err)" class="font-mono">VRAM Limit (${clusterVram} GiB)</text>
+            <path d="${buildPath("weightGiB")}" fill="none" stroke="var(--pl-series-weight)" stroke-width="2" />
+            <path d="${buildPath("attnKvGiB")}" fill="none" stroke="var(--pl-series-kv)" stroke-width="2.2" />
+            ${hasState ? `<path d="${buildPath("stateGiB")}" fill="none" stroke="var(--pl-series-4)" stroke-width="2.2" stroke-dasharray="6,3" />` : ""}
+            <path d="${buildPath("actGiB")}" fill="none" stroke="var(--pl-series-act)" stroke-width="2" />
+            <path d="${buildPath("totalGiB")}" fill="none" stroke="var(--pl-text-main)" stroke-width="2.5" />
+            <line x1="${markerX}" y1="${pad.top}" x2="${markerX}" y2="${H - pad.bottom}" stroke="var(--pl-text-muted)" stroke-width="1.5" stroke-dasharray="3,3" />
+            <text x="${Math.min(W - pad.right - 42, Math.max(pad.left + 42, markerX))}" y="${pad.top + 12}" text-anchor="middle" font-size="12" fill="var(--pl-text-main)" class="font-mono font-semibold">Now (${isSeq ? fmtTok(state.seqLen) : "B=" + state.batchSize})</text>
+            ${data.map((d, i) => {
+              const x = xPos(i);
+              const showLabel = !isSeq || i % 2 === 0 || i === data.length - 1;
+              return `${showLabel ? `<text x="${x}" y="${H - 10}" text-anchor="middle" font-size="12" fill="var(--pl-text-muted)" class="font-mono">${d.label}</text>` : ""}
+                <circle cx="${x}" cy="${yPos(d.totalGiB)}" r="3.5" fill="var(--pl-text-main)" />
+                <rect data-idx="${i}" x="${x - plotW / (data.length * 2)}" y="${pad.top}" width="${plotW / data.length}" height="${plotH}" fill="transparent" class="cursor-crosshair chart-hit" />`;
+            }).join("")}
+          </svg>
+          <div id="chart-tooltip" class="hidden mt-1 px-2.5 py-1.5 pl-subpanel text-xs font-mono flex flex-wrap items-center justify-between gap-2"></div>
+          <div class="flex flex-wrap items-center gap-4 pt-1 text-xs" style="color: var(--pl-text-muted);">
+            <span class="inline-flex items-center gap-1.5"><span class="w-3 h-0.5 inline-block" style="background: var(--pl-text-main);"></span>Total</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-3 h-0.5 inline-block" style="background: var(--pl-series-weight);"></span>Weights</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-3 h-0.5 inline-block" style="background: var(--pl-series-kv);"></span>Attn KV</span>
+            ${hasState ? `<span class="inline-flex items-center gap-1.5"><span class="w-3 h-0.5 inline-block" style="background: var(--pl-series-4);"></span>State + Ckpts</span>` : ""}
+            <span class="inline-flex items-center gap-1.5"><span class="w-3 h-0.5 inline-block" style="background: var(--pl-series-act);"></span>Activation</span>
+          </div>
+        `;
+
+        const tooltip = wrap.querySelector("#chart-tooltip");
+        wrap.querySelectorAll(".chart-hit").forEach((rect) => {
+          rect.addEventListener("mouseenter", () => {
+            const d = data[Number(rect.dataset.idx)];
+            tooltip.classList.remove("hidden");
+            tooltip.innerHTML = `
+              <span class="font-semibold">${isSeq ? "SeqLen=" + d.label : "Batch=" + d.label}</span>
+              <span>Total: <strong>${fmtGiB(d.totalGiB)}</strong></span>
+              <span style="color: var(--pl-series-weight);">W: ${fmtGiB(d.weightGiB)}</span>
+              <span style="color: var(--pl-series-kv);">KV: ${fmtGiB(d.attnKvGiB)}</span>
+              ${hasState ? `<span style="color: var(--pl-series-4);">State: ${fmtGiB(d.stateGiB)} (${d.stateSlots}×)</span>` : ""}
+              <span style="color: var(--pl-series-act);">Act: ${fmtGiB(d.actGiB)}</span>
+            `;
+          });
+        });
+      }
+
+      function computeTableRows() {
+        const clusterVram = state.gpuVram * state.tp;
+        return MODELS.map((m) => {
+          const opts = { ...state, kvOverride: "Native" };
+          const r = calculateFor(m, opts);
+          const perGpuGiB = r.totalGiB / state.tp;
+          const fitRatio = r.totalGiB / clusterVram;
+          const minGpus = Math.ceil(r.totalGiB / state.gpuVram);
+          const maxBatch = calcMaxBatch(m, opts, clusterVram);
+          const mhaSavingPct = r.mhaGiB > 0 ? (1 - r.kvGiB / r.mhaGiB) * 100 : 0;
+          return { model: m, name: m.name, arch: m.arch, totalParamsB: m.totalParamsB, nativeKv: m.nativeKv, maxCtx: m.maxCtx, weightGiB: r.weightGiB, attnKvGiB: r.attnKvGiB, stateGiB: r.stateGiB, stateSlots: r.stateSlots, kvGiB: r.kvGiB, mhaSavingPct, actGiB: r.actGiB, totalGiB: r.totalGiB, perGpuGiB, fitRatio, minGpus, maxBatch };
+        });
+      }
+
+      function getFilteredSortedTableRows() {
+        const q = state.tableSearch.trim().toLowerCase();
+        const all = computeTableRows();
+        const filtered = all.filter((row) => {
+          const m = row.model;
+          const matchQ = !q || m.name.toLowerCase().includes(q) || m.org.toLowerCase().includes(q) || m.nativeKv.toLowerCase().includes(q) || m.arch.toLowerCase().includes(q);
+          const matchOrg = state.tableOrg === "All" || m.org === state.tableOrg;
+          const matchKv = state.tableKv === "All" || m.nativeKv === state.tableKv;
+          const matchArch = state.tableArch === "All" || m.arch === state.tableArch;
+          const matchFit = state.tableFit === "All" || (state.tableFit === "Fits" ? row.fitRatio <= 1.0 : row.fitRatio > 1.0);
+          return matchQ && matchOrg && matchKv && matchArch && matchFit;
+        });
+
+        const dir = state.sortDir === "asc" ? 1 : -1;
+        filtered.sort((a, b) => {
+          const va = a[state.sortKey], vb = b[state.sortKey];
+          if (typeof va === "string") return va.localeCompare(vb) * dir;
+          return (va - vb) * dir;
+        });
+        return { all, filtered };
+      }
+
+      function renderAllModelsTable() {
+        const clusterVram = state.gpuVram * state.tp;
+        document.getElementById("catalog-subtitle").textContent = `현재 조건(Batch=${state.batchSize}, SeqLen=${fmtTok(state.seqLen)}, Weight=${state.weightBpp}B, KV=${state.kvBpp}B, State Ckpt=${getStatePolicyLabel()}, ${state.phase}) 기준 전체 모델 비교`;
+
+        const checked = MODELS.filter((m) => state.checkedModels.includes(m.id));
+        document.getElementById("catalog-checked-count").textContent = `${checked.length} / 4 selected`;
+        const checkedCalc = checked.map((m) => ({ m, r: calculateFor(m, { ...state, kvOverride: "Native" }) }));
+        const maxCatGiB = Math.max(...checkedCalc.map((x) => x.r.totalGiB), 1);
+
+        document.getElementById("catalog-compare-bars").innerHTML = checkedCalc.map(({ m, r }) => {
+          const kvTxt = r.stateGiB > 0 ? `KV ${fmtGiB(r.attnKvGiB)} · State ${fmtGiB(r.stateGiB)}` : `KV ${fmtGiB(r.kvGiB)}`;
+          return `
+            <div class="space-y-1">
+              <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span class="font-semibold">${m.name} <span class="font-normal" style="color: var(--pl-text-muted);">(${m.org} · ${m.nativeKv})</span></span>
+                <span class="font-mono tabular-nums">${fmtGiB(r.totalGiB)} <span style="color: var(--pl-text-muted);">(W ${fmtGiB(r.weightGiB)} · ${kvTxt})</span></span>
+              </div>
+              <div class="pl-subpanel w-full h-4 overflow-hidden flex">
+                <div style="width: ${(r.weightGiB / maxCatGiB) * 100}%; background: var(--pl-series-weight);" class="h-full"></div>
+                <div style="width: ${(r.attnKvGiB / maxCatGiB) * 100}%; background: var(--pl-series-kv);" class="h-full"></div>
+                <div style="width: ${(r.stateGiB / maxCatGiB) * 100}%;" class="h-full pl-state-stripe"></div>
+                <div style="width: ${(r.actGiB / maxCatGiB) * 100}%; background: var(--pl-series-act);" class="h-full"></div>
+              </div>
+            </div>
+          `;
+        }).join("");
+
+        const { all, filtered } = getFilteredSortedTableRows();
+        const fitsCount = filtered.filter((r) => r.fitRatio <= 1.0).length;
+        document.getElementById("table-stats-strip").innerHTML = `
+          <span>표시 중: <strong style="color: var(--pl-text-main);">${filtered.length}</strong> / ${all.length} 모델</span>
+          <span>적재 가능(Fits): <strong style="color: var(--pl-status-ok);">${fitsCount}개</strong> · OOM: <strong style="color: var(--pl-status-err);">${filtered.length - fitsCount}개</strong></span>
+          <span>State Ckpt: <strong style="color: var(--pl-series-4);">${getStatePolicyLabel()}</strong></span>
+          <span>타깃 클러스터: <strong style="color: var(--pl-text-main);">${state.tp}× ${state.gpuName} (${clusterVram} GiB)</strong></span>
+        `;
+
+        const cols = [
+          { key: null, label: "Cmp", align: "left", sticky: false },
+          { key: "name", label: "Model", align: "left", sticky: true },
+          { key: "arch", label: "Arch", align: "left" },
+          { key: "totalParamsB", label: "Params (Tot/Act)", align: "left" },
+          { key: "nativeKv", label: "Attention / KV", align: "left" },
+          { key: "maxCtx", label: "Max Ctx", align: "right" },
+          { key: "weightGiB", label: "Weights", align: "right" },
+          { key: "kvGiB", label: "KV / State", align: "right" },
+          { key: "actGiB", label: "Activation", align: "right" },
+          { key: "totalGiB", label: "Total Memory", align: "right" },
+          { key: "perGpuGiB", label: "Per-GPU", align: "right" },
+          { key: "fitRatio", label: "Cluster Fit", align: "right" },
+          { key: "maxBatch", label: "Max Batch", align: "right" },
+          { key: null, label: "Action", align: "right" }
+        ];
+
+        const thead = document.getElementById("all-models-thead");
+        thead.innerHTML = `<tr class="border-b" style="border-color: var(--pl-border-main); color: var(--pl-text-muted);">${cols.map((c) => {
+          const cls = `py-2 px-2.5 font-medium whitespace-nowrap ${c.align === "right" ? "text-right" : ""} ${c.sticky ? "col-sticky" : ""}`;
+          if (!c.key) return `<th class="${cls}">${c.label}</th>`;
+          const isSorted = state.sortKey === c.key;
+          const arrow = isSorted ? (state.sortDir === "asc" ? "↑" : "↓") : "↕";
+          return `<th class="${cls}"><button type="button" data-sort="${c.key}" class="sort-btn inline-flex items-center gap-1 cursor-pointer" style="color: ${isSorted ? "var(--pl-text-main)" : "inherit"};">${c.label} <span style="opacity: ${isSorted ? "1" : "0.45"};">${arrow}</span></button></th>`;
+        }).join("")}</tr>`;
+
+        thead.querySelectorAll(".sort-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const k = btn.dataset.sort;
+            if (state.sortKey === k) {
+              state.sortDir = state.sortDir === "asc" ? "desc" : "asc";
+            } else {
+              state.sortKey = k;
+              state.sortDir = k === "name" || k === "arch" || k === "nativeKv" ? "asc" : "desc";
+            }
+            renderAllModelsTable();
+          });
+        });
+
+        const tbody = document.getElementById("catalog-tbody");
+        if (filtered.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="14" class="py-6 text-center" style="color: var(--pl-text-muted);">조건에 맞는 모델이 없습니다.</td></tr>`;
+          return;
+        }
+
+        tbody.innerHTML = filtered.map((row) => {
+          const m = row.model;
+          const isChecked = state.checkedModels.includes(m.id);
+          const isLoaded = m.id === state.modelId;
+          const overCtx = state.seqLen > m.maxCtx;
+          const fitColor = row.fitRatio <= 0.85 ? "var(--pl-status-ok)" : row.fitRatio <= 1.0 ? "var(--pl-status-warn)" : "var(--pl-status-err)";
+          const fitLabel = row.fitRatio <= 0.85 ? "Fits" : row.fitRatio <= 1.0 ? "Tight" : "OOM";
+          const wP = (row.weightGiB / row.totalGiB) * 100;
+          const kP = (row.attnKvGiB / row.totalGiB) * 100;
+          const sP = (row.stateGiB / row.totalGiB) * 100;
+          const aP = (row.actGiB / row.totalGiB) * 100;
+
+          const kvSubLine = row.stateGiB > 0
+            ? `<div class="text-xs" style="color: var(--pl-series-4);">State ${fmtGiB(row.stateGiB)} (${row.stateSlots}×)</div>`
+            : `<div class="text-xs" style="color: var(--pl-text-muted);">${row.mhaSavingPct >= 0 ? "-" + row.mhaSavingPct.toFixed(0) : "+" + Math.abs(row.mhaSavingPct).toFixed(0)}% MHA</div>`;
+
+          return `
+            <tr class="border-b ${isLoaded ? "is-loaded" : ""}" style="border-color: var(--pl-border-sub); background: ${isLoaded ? "var(--pl-bg-sub)" : "transparent"};">
+              <td class="py-2 px-2.5"><input type="checkbox" data-cmp-id="${m.id}" ${isChecked ? "checked" : ""} class="cmp-check pl-range cursor-pointer" /></td>
+              <td class="py-2 px-2.5 col-sticky">
+                <div class="font-semibold whitespace-nowrap">${m.name}</div>
+                <div class="text-xs whitespace-nowrap" style="color: var(--pl-text-muted);">${m.org} · ${m.release}</div>
+              </td>
+              <td class="py-2 px-2.5 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full border text-xs" style="background: var(--pl-bg-sub); border-color: var(--pl-border-main); color: var(--pl-text-muted);">${m.arch}</span></td>
+              <td class="py-2 px-2.5 font-mono tabular-nums whitespace-nowrap">${m.totalParamsB}B / ${m.activeParamsB}B</td>
+              <td class="py-2 px-2.5 whitespace-nowrap">
+                <span class="px-1.5 py-0.5 rounded-full font-mono" style="background: color-mix(in srgb, ${row.stateGiB > 0 ? "var(--pl-series-4)" : "var(--pl-series-kv)"} 16%, transparent); color: ${row.stateGiB > 0 ? "var(--pl-series-4)" : "var(--pl-series-kv)"};">${m.nativeKv}</span>
+                <div class="text-xs font-mono mt-0.5" style="color: var(--pl-text-muted);">${getKvSpecLabel(m)}</div>
+              </td>
+              <td class="py-2 px-2.5 text-right font-mono tabular-nums whitespace-nowrap" style="color: ${overCtx ? "var(--pl-status-warn)" : "inherit"};">${fmtTok(m.maxCtx)}</td>
+              <td class="py-2 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">${fmtGiB(row.weightGiB)}</td>
+              <td class="py-2 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                <div>${fmtGiB(row.kvGiB)}</div>
+                ${kvSubLine}
+              </td>
+              <td class="py-2 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">${fmtGiB(row.actGiB)}</td>
+              <td class="py-2 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                <div class="font-semibold">${fmtGiB(row.totalGiB)}</div>
+                <div class="h-1.5 w-24 rounded-full overflow-hidden flex ml-auto mt-1" style="background: var(--pl-bg-sub);" title="W ${wP.toFixed(0)}% / AttnKV ${kP.toFixed(0)}% / State ${sP.toFixed(0)}% / Act ${aP.toFixed(0)}%">
+                  <span style="width: ${wP}%; background: var(--pl-series-weight);"></span>
+                  <span style="width: ${kP}%; background: var(--pl-series-kv);"></span>
+                  <span class="pl-state-stripe" style="width: ${sP}%;"></span>
+                  <span style="width: ${aP}%; background: var(--pl-series-act);"></span>
+                </div>
+              </td>
+              <td class="py-2 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">${fmtGiB(row.perGpuGiB)}</td>
+              <td class="py-2 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                <span class="px-2 py-0.5 rounded-full font-semibold" style="background: color-mix(in srgb, ${fitColor} 18%, transparent); color: ${fitColor};">${fitLabel} ${(row.fitRatio * 100).toFixed(0)}%</span>
+                <div class="text-xs mt-0.5" style="color: var(--pl-text-muted);">Min ${row.minGpus}× ${state.gpuVram}G</div>
+              </td>
+              <td class="py-2 px-2.5 text-right font-mono tabular-nums font-semibold whitespace-nowrap">${row.maxBatch}</td>
+              <td class="py-2 px-2.5 text-right whitespace-nowrap"><button type="button" data-load-id="${m.id}" class="load-model-btn text-xs px-2.5 py-1 rounded-lg ${isLoaded ? "pl-btn-primary" : "pl-btn-ghost"}">${isLoaded ? "Loaded" : "Load"}</button></td>
+            </tr>
+          `;
+        }).join("");
+
+        tbody.querySelectorAll(".cmp-check").forEach((cb) => {
+          cb.addEventListener("change", () => {
+            const id = cb.dataset.cmpId;
+            if (cb.checked) {
+              if (state.checkedModels.length >= 4) state.checkedModels.shift();
+              state.checkedModels.push(id);
+            } else if (state.checkedModels.length > 1) {
+              state.checkedModels = state.checkedModels.filter((x) => x !== id);
+            }
+            renderAllModelsTable();
+          });
+        });
+
+        tbody.querySelectorAll(".load-model-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.modelId = btn.dataset.loadId;
+            state.orgFilter = "All";
+            state.tab = "calculator";
+            switchTabs();
+            renderModelSelector();
+            renderAll();
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          });
+        });
+      }
+
+      function renderKvCompare() {
+        const model = getModel();
+        const clusterVram = state.gpuVram * state.tp;
+        const ckptLabel = state.stateCkptEnabled ? `Ckpt ${fmtTok(state.stateCkptInterval)}` : "Ckpt OFF";
+
+        const entries = [
+          { id: "MHA", label: "MHA", style: "MHA", ckpt: false, color: "var(--pl-series-weight)" },
+          { id: "GQA", label: "GQA", style: "GQA", ckpt: false, color: "var(--pl-series-kv)" },
+          { id: "MQA", label: "MQA", style: "MQA", ckpt: false, color: "var(--pl-series-act)" },
+          { id: "MLA", label: "MLA", style: "MLA", ckpt: false, color: "var(--pl-series-5)" },
+          { id: "Hybrid SWA", label: "Hybrid SWA", style: "Hybrid SWA", ckpt: false, color: "var(--pl-series-6)" },
+          { id: "Hybrid SSM (No Ckpt)", label: "Hybrid SSM (No Ckpt)", style: "Hybrid SSM", ckpt: false, color: "var(--pl-text-muted)" },
+          { id: "Hybrid SSM (Ckpt)", label: `Hybrid SSM (${ckptLabel})`, style: "Hybrid SSM", ckpt: true, color: "var(--pl-series-4)" }
+        ];
+
+        document.getElementById("kv-compare-subtitle").textContent = `기준 모델: ${model.name} (L=${model.layers}, h=${model.hidden}) · Batch=${state.batchSize} · SeqLen=${fmtTok(state.seqLen)} · KV=${state.kvBpp}B · State=${state.stateBpp}B`;
+
+        const results = entries.map((e) => {
+          const sOpts = { stateCkptEnabled: e.ckpt ? state.stateCkptEnabled : false, stateCkptInterval: state.stateCkptInterval, stateBpp: state.stateBpp };
+          const kvBreak = calcKVBreakdown(model, e.style, state.batchSize, state.seqLen, state.kvBpp, sOpts);
+          const kvGiB = kvBreak.totalCacheBytes / GIB;
+          const attnGiB = kvBreak.attnKvBytes / GIB;
+          const stateGiB = kvBreak.stateBytes / GIB;
+          const weightGiB = (model.totalParamsB * 1e9 * state.weightBpp) / GIB;
+          const actGiB = calcActivationBytes(model, e.style, state.batchSize, state.seqLen, state.phase, state.flashAttn) / GIB;
+          const remaining = clusterVram - weightGiB;
+          const maxBatch = remaining > 0 ? Math.floor(remaining / Math.max(0.0001, (kvGiB + actGiB) / Math.max(1, state.batchSize))) : 0;
+          const isNative = e.style === model.nativeKv && (e.style !== "Hybrid SSM" || e.ckpt === state.stateCkptEnabled);
+          return { ...e, kvGiB, attnGiB, stateGiB, stateSlots: kvBreak.stateSlots, maxBatch, isNative };
+        });
+
+        const maxKV = Math.max(...results.map((r) => r.kvGiB), 0.01);
+        const mhaKV = results[0].kvGiB;
+
+        document.getElementById("kv-style-bars").innerHTML = results.map((r) => {
+          const pct = Math.max(2, (r.kvGiB / maxKV) * 100);
+          const barContent = r.stateGiB > 0
+            ? `<div style="display: flex; width: ${pct}%; height: 100%;">
+                 <div style="width: ${(r.attnGiB / r.kvGiB) * 100}%; background: var(--pl-series-kv);"></div>
+                 <div class="pl-state-stripe" style="width: ${(r.stateGiB / r.kvGiB) * 100}%;"></div>
+               </div>`
+            : `<div class="h-full" style="width: ${pct}%; background: ${r.color};"></div>`;
+
+          return `
+            <div class="space-y-1">
+              <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div class="flex items-center gap-2">
+                  <span class="font-semibold w-40">${r.label}</span>
+                  ${r.isNative ? `<span class="px-1.5 py-0.5 rounded-full text-xs font-medium" style="background: color-mix(in srgb, var(--pl-series-kv) 18%, transparent); color: var(--pl-series-kv);">Native</span>` : ""}
+                  ${r.stateGiB > 0 ? `<span class="font-mono" style="color: var(--pl-text-muted);">(${r.stateSlots} states/req)</span>` : ""}
+                </div>
+                <div class="flex items-center gap-3 font-mono tabular-nums" style="color: var(--pl-text-muted);">
+                  <span>${r.id === "MHA" ? "1.0× baseline" : (mhaKV / r.kvGiB).toFixed(1) + "× smaller"}</span>
+                  <span>Max Batch: <strong style="color: var(--pl-text-main);">${r.maxBatch}</strong></span>
+                  <span class="font-semibold w-24 text-right" style="color: var(--pl-text-main);">${fmtGiB(r.kvGiB)}</span>
+                </div>
+              </div>
+              <div class="pl-subpanel w-full h-3.5 overflow-hidden">${barContent}</div>
+            </div>
+          `;
+        }).join("");
+
+        const seqPts = [2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144];
+        const curveData = entries.map((e) => {
+          const sOpts = { stateCkptEnabled: e.ckpt ? state.stateCkptEnabled : false, stateCkptInterval: state.stateCkptInterval, stateBpp: state.stateBpp };
+          return { label: e.label, color: e.color, dashed: e.id === "Hybrid SSM (No Ckpt)", vals: seqPts.map((s) => calcKVBytes(model, e.style, state.batchSize, s, state.kvBpp, sOpts) / GIB) };
+        });
+
+        const maxY = Math.max(...curveData.flatMap((c) => c.vals), 1);
+        const W = 680, H = 250, pad = { top: 16, right: 20, bottom: 34, left: 64 };
+        const plotW = W - pad.left - pad.right, plotH = H - pad.top - pad.bottom;
+        const xPos = (i) => pad.left + (i / (seqPts.length - 1)) * plotW;
+        const yPos = (v) => pad.top + plotH - (v / maxY) * plotH;
+        const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => maxY * t);
+
+        document.getElementById("kv-multi-curve-wrap").innerHTML = `
+          <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto block">
+            ${yTicks.map((val) => `<line x1="${pad.left}" y1="${yPos(val)}" x2="${W - pad.right}" y2="${yPos(val)}" stroke="var(--pl-border-sub)" stroke-width="1" /><text x="${pad.left - 8}" y="${yPos(val) + 4}" text-anchor="end" font-size="12" fill="var(--pl-text-muted)" class="font-mono">${Math.round(val)}G</text>`).join("")}
+            ${curveData.map((c) => `<path d="${c.vals.map((v, i) => `${i === 0 ? "M" : "L"}${xPos(i).toFixed(1)},${yPos(v).toFixed(1)}`).join(" ")}" fill="none" stroke="${c.color}" stroke-width="2.2" ${c.dashed ? 'stroke-dasharray="5,4"' : ""} />`).join("")}
+            ${seqPts.map((s, i) => `<text x="${xPos(i)}" y="${H - 10}" text-anchor="middle" font-size="12" fill="var(--pl-text-muted)" class="font-mono">${fmtTok(s)}</text>`).join("")}
+          </svg>
+          <div class="flex flex-wrap items-center gap-4 pt-2 text-xs" style="color: var(--pl-text-muted);">
+            ${curveData.map((c) => `<span class="inline-flex items-center gap-1.5"><span class="w-3 h-1 inline-block rounded-sm" style="background: ${c.color};"></span>${c.label}</span>`).join("")}
+          </div>
+        `;
+      }
+
+      function switchTabs() {
+        document.getElementById("tab-calculator").classList.toggle("hidden", state.tab !== "calculator");
+        document.getElementById("all-models-section").classList.toggle("hidden", state.tab !== "calculator" && state.tab !== "table");
+        document.getElementById("table-inline-controls").classList.toggle("hidden", state.tab !== "table");
+        document.getElementById("tab-kv-compare").classList.toggle("hidden", state.tab !== "kv-compare");
+      }
+
+      function renderAll() {
+        syncInputs();
+        renderPresetsAndButtons();
+        if (state.tab === "calculator") renderCalculator();
+        if (state.tab === "calculator" || state.tab === "table") renderAllModelsTable();
+        if (state.tab === "kv-compare") renderKvCompare();
+      }
+
+      function showExportStatus(msg) {
+        const el = document.getElementById("export-status");
+        el.textContent = msg;
+        clearTimeout(showExportStatus._t);
+        showExportStatus._t = setTimeout(() => { el.textContent = ""; }, 2400);
+      }
+
+      function applyStateCkptSelectValue(val) {
+        const n = Number(val);
+        if (n <= 0) state.stateCkptEnabled = false;
+        else { state.stateCkptEnabled = true; state.stateCkptInterval = n; }
+        renderAll();
+      }
+
+      document.getElementById("jump-to-table-btn").addEventListener("click", () => document.getElementById("all-models-section").scrollIntoView({ behavior: "smooth" }));
+      document.getElementById("model-search").addEventListener("input", (e) => { state.modelSearch = e.target.value; renderModelSelector(); renderAll(); });
+      document.getElementById("model-select").addEventListener("change", (e) => { if (e.target.value) { state.modelId = e.target.value; renderAll(); } });
+      document.getElementById("seq-slider").addEventListener("input", (e) => { state.seqLen = Math.max(512, Math.min(1048576, Math.round(Math.pow(2, Number(e.target.value)) / 512) * 512)); renderAll(); });
+      document.getElementById("seq-input").addEventListener("change", (e) => { state.seqLen = Math.max(512, Math.min(1048576, Number(e.target.value) || 32768)); renderAll(); });
+      document.getElementById("batch-slider").addEventListener("input", (e) => { state.batchSize = Number(e.target.value); renderAll(); });
+      document.getElementById("batch-input").addEventListener("change", (e) => { state.batchSize = Math.max(1, Math.min(256, Number(e.target.value) || 1)); renderAll(); });
+      document.getElementById("weight-dtype").addEventListener("change", (e) => { state.weightBpp = Number(e.target.value); renderAll(); });
+      document.getElementById("kv-dtype").addEventListener("change", (e) => { state.kvBpp = Number(e.target.value); renderAll(); });
+      document.getElementById("state-ckpt-toggle").addEventListener("change", (e) => { state.stateCkptEnabled = e.target.checked; renderAll(); });
+      document.getElementById("state-ckpt-interval").addEventListener("change", (e) => { state.stateCkptInterval = Number(e.target.value) || 1024; renderAll(); });
+      document.getElementById("state-ckpt-bpp").addEventListener("change", (e) => { state.stateBpp = Number(e.target.value) || 2; renderAll(); });
+      document.getElementById("flash-attn-toggle").addEventListener("change", (e) => { state.flashAttn = e.target.checked; renderAll(); });
+      document.getElementById("gpu-select").addEventListener("change", (e) => { const opt = e.target.options[e.target.selectedIndex]; state.gpuVal = e.target.value; state.gpuVram = Number(e.target.value.replace("_mi", "")); state.gpuName = opt.text.split(" (")[0]; renderAll(); });
+      document.getElementById("tp-select").addEventListener("change", (e) => { state.tp = Number(e.target.value); renderAll(); });
+
+      document.getElementById("tbl-seq-select").addEventListener("change", (e) => { state.seqLen = Number(e.target.value); renderAll(); });
+      document.getElementById("tbl-batch-input").addEventListener("change", (e) => { state.batchSize = Math.max(1, Math.min(256, Number(e.target.value) || 1)); renderAll(); });
+      document.getElementById("tbl-weight-dtype").addEventListener("change", (e) => { state.weightBpp = Number(e.target.value); renderAll(); });
+      document.getElementById("tbl-kv-dtype").addEventListener("change", (e) => { state.kvBpp = Number(e.target.value); renderAll(); });
+      document.getElementById("tbl-state-ckpt").addEventListener("change", (e) => applyStateCkptSelectValue(e.target.value));
+      document.getElementById("kv-cmp-state-ckpt").addEventListener("change", (e) => applyStateCkptSelectValue(e.target.value));
+      document.getElementById("tbl-phase-select").addEventListener("change", (e) => { state.phase = e.target.value; renderAll(); });
+      document.getElementById("tbl-gpu-select").addEventListener("change", (e) => { const opt = e.target.options[e.target.selectedIndex]; state.gpuVal = e.target.value; state.gpuVram = Number(e.target.value.replace("_mi", "")); state.gpuName = opt.text.split(" (")[0]; renderAll(); });
+      document.getElementById("tbl-tp-select").addEventListener("change", (e) => { state.tp = Number(e.target.value); renderAll(); });
+
+      document.querySelectorAll(".axis-btn").forEach((btn) => btn.addEventListener("click", () => { state.chartAxis = btn.dataset.axis; renderAll(); }));
+      document.querySelectorAll(".theme-btn").forEach((btn) => btn.addEventListener("click", () => { state.theme = btn.dataset.themeBtn; renderAll(); }));
+      document.querySelectorAll(".tab-btn").forEach((btn) => btn.addEventListener("click", () => { state.tab = btn.dataset.tabBtn; switchTabs(); renderAll(); }));
+      document.querySelectorAll("[data-goto-calc]").forEach((btn) => btn.addEventListener("click", () => { state.tab = "calculator"; switchTabs(); renderAll(); }));
+
+      document.getElementById("table-search").addEventListener("input", (e) => { state.tableSearch = e.target.value; renderAllModelsTable(); });
+      document.getElementById("table-org-filter").addEventListener("change", (e) => { state.tableOrg = e.target.value; renderAllModelsTable(); });
+      document.getElementById("table-kv-filter").addEventListener("change", (e) => { state.tableKv = e.target.value; renderAllModelsTable(); });
+      document.getElementById("table-arch-filter").addEventListener("change", (e) => { state.tableArch = e.target.value; renderAllModelsTable(); });
+      document.getElementById("table-fit-filter").addEventListener("change", (e) => { state.tableFit = e.target.value; renderAllModelsTable(); });
+
+      document.getElementById("export-csv-btn").addEventListener("click", () => {
+        const { filtered } = getFilteredSortedTableRows();
+        const header = ["Model", "Org", "Release", "Arch", "TotalParamsB", "ActiveParamsB", "KVStyle", "MaxCtx", "WeightsGiB", "AttnKVGiB", "StateGiB", "StateSlots", "TotalCacheGiB", "ActivationGiB", "TotalGiB", "PerGPUGiB", "FitPct", "MinGPUs", "MaxBatch"];
+        const lines = [header.join(","), ...filtered.map((r) => [`"${r.model.name}"`, `"${r.model.org}"`, r.model.release, `"${r.model.arch}"`, r.model.totalParamsB, r.model.activeParamsB, `"${r.model.nativeKv}"`, r.model.maxCtx, r.weightGiB.toFixed(2), r.attnKvGiB.toFixed(2), r.stateGiB.toFixed(2), r.stateSlots, r.kvGiB.toFixed(2), r.actGiB.toFixed(2), r.totalGiB.toFixed(2), r.perGpuGiB.toFixed(2), (r.fitRatio * 100).toFixed(1) + "%", r.minGpus, r.maxBatch].join(","))];
+        const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "model-memory-comparison.csv";
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showExportStatus("CSV 다운로드됨");
+      });
+
+      document.getElementById("copy-md-btn").addEventListener("click", async () => {
+        const { filtered } = getFilteredSortedTableRows();
+        const header = "| Model | Org | Arch | Params (Tot/Act) | KV Style | Weights | Attn KV | State (Ckpt) | Act | Total | Min GPUs | Max Batch |";
+        const sep = "| :--- | :--- | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |";
+        const rows = filtered.map((r) => `| ${r.model.name} | ${r.model.org} | ${r.model.arch} | ${r.model.totalParamsB}B/${r.model.activeParamsB}B | ${r.model.nativeKv} | ${fmtGiB(r.weightGiB)} | ${fmtGiB(r.attnKvGiB)} | ${r.stateGiB > 0 ? fmtGiB(r.stateGiB) + " (" + r.stateSlots + "×)" : "-"} | ${fmtGiB(r.actGiB)} | **${fmtGiB(r.totalGiB)}** | ${r.minGpus}× | ${r.maxBatch} |`);
+        try {
+          await navigator.clipboard.writeText([header, sep, ...rows].join("\n"));
+          showExportStatus("Markdown 복사 완료");
+        } catch (_) {
+          showExportStatus("클립보드 복사 권한 없음");
+        }
+      });
+
+      const modal = document.getElementById("tokens-modal");
+      document.getElementById("open-tokens-btn").addEventListener("click", () => {
+        document.getElementById("modal-css-code").textContent = PRECISION_CSS_SNIPPET;
+        document.getElementById("copy-status").textContent = "";
+        modal.classList.remove("hidden");
+      });
+      document.getElementById("close-tokens-btn").addEventListener("click", () => modal.classList.add("hidden"));
+      modal.addEventListener("click", (e) => { if (e.target === modal) modal.classList.add("hidden"); });
+      document.getElementById("copy-css-btn").addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(PRECISION_CSS_SNIPPET);
+          document.getElementById("copy-status").textContent = "클립보드에 복사되었습니다.";
+        } catch (_) {
+          document.getElementById("copy-status").textContent = "복사 권한이 없어 코드 블록을 직접 선택해 복사해주세요.";
+        }
+      });
+
+      renderModelSelector();
+      switchTabs();
+      renderAll();
+    })();
+  </script>
+</body>
+</html>
